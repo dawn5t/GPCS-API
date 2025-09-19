@@ -1,0 +1,6 @@
+backend
+settings.py
+*.bak
+*.old
+*.pyc
+*.log
