@@ -1,0 +1,22 @@
+"""
+Settings for GPCS.
+"""
+
+import sys
+from pathlib import Path
+
+
+# Build paths inside the project like this: BASE_DIR / 'subdir'.
+APP_DIR = Path(__file__).resolve().parent
+BASE_DIR = APP_DIR.parent
+BACKEND_DIR = BASE_DIR / 'backend'
+sys.path.append(str(BACKEND_DIR))
+
+# SECURITY WARNING: don't run with debug turned on in production!
+DEBUG = True
+
+# Local (static) resources (datasets, species, etc.)
+LOCAL_RESOURCE_ROOT = BASE_DIR / 'local'
+
+CONTEXT_DEFAULT_ALLOW_COMMAND = True
+CONTEXT_AUTHENTICATION_URL = ''

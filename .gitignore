@@ -1,4 +1,9 @@
 backend
+local/*
+!local/README.md
+!local/default
+local/default/*
+!local/default/README.md
 settings.py
 *.bak
 *.old

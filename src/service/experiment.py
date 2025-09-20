@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Created on Sat Sep 20 16:46:58 2025
+@author: Tz Wang <wangtianze23@mails.ucas.ac.cn>
+"""
+
+from fastapi import APIRouter, Request, HTTPException
+from pydantic import BaseModel
+from application.query.Experiment import ExperimentQuery
+from application.registration.Experiment import ExperimentFileRegistration
+
+
+router = APIRouter(prefix = '/experiment', tags = ['experiment'])
+
+class Experiment(BaseModel):
+    ID: int
+    name: str
+    date: str
+    author: str
+    recordCount: int
+
+class FileFormat(BaseModel):
+    name: str
+    defaultSuffixes: list[str]
+
+class ExperimentFileSpecification(BaseModel):
+    fileFormats: list[FileFormat]
+
+class MetadataSpecification(BaseModel):
+    ID: int
+    name: str
+    type: str
+    mandatory: bool = False
+    default: int | float | str | list | None = None
+
+class MetadataEntry(BaseModel):
+    ID: str
+    name: str
+    value: int | float | str | list | None
+
+class TemplateFile(BaseModel):
+    fileName: str
+    description: str
+
+class RegistrationOption(BaseModel):
+    fileType: str
+    metadata: list[MetadataEntry]
+
+class RegistrationResult(BaseModel):
+    message: str
+    experimentID: int
+
+@router.get('/view')
+async def view(request: Request) -> list[Experiment]:
+    config = request.state.context.config()
+    
+    service = ExperimentQuery(config)
+    result = service.view()
+    return [Experiment(ID = ID, name = name, date = date, author = author, 
+                       recordCount = recordCount) 
+            for ID, name, date, author, recordCount in 
+                zip(result.IDs, result.names, result.dates, result.authors, 
+                    result.recordCounts)]
+
+@router.get('/specs/file')
+async def fileSpecs(request: Request) -> ExperimentFileSpecification:
+    config = request.state.context.config()
+    service = ExperimentFileRegistration(config)
+    fileFormats = service.availableFormat()
+    suffixes = [service.defaultSuffixes(X) for X in fileFormats]
+    return ExperimentFileSpecification(
+                fileFormats = [FileFormat(name = X, defaultSuffixes = Y)
+                               for X, Y in zip(fileFormats, suffixes)])
+
+@router.get('/specs/metadata/{fileType}')
+async def metadataSpecs(request: Request, fileType: str) \
+                       -> list[MetadataSpecification]:
+    config = request.state.context.config()
+    service = ExperimentFileRegistration(config)
+    
+    specifications = []
+    for entry in service.metadata(fileType):
+        spec = MetadataSpecification(ID = entry.ID, name = entry.genericName, 
+                                     type = entry.valueType.__name__, 
+                                     mandatory = entry.mandatory, 
+                                     default = entry.defaultValue)
+        specifications.append(spec)        
+    return specifications
+
+@router.get('/templates/{fileType}')
+async def templates(request: Request, fileType: str) -> list[TemplateFile]:
+    config = request.state.context.config()
+    service = ExperimentFileRegistration(config)
+    defaultSuffixes = service.defaultSuffixes(fileType)
+    if len(defaultSuffixes) > 0:
+        fileSuffix = defaultSuffixes[0]
+    else:
+        fileSuffix = ''
+    
+    if fileType == 'XTSV':
+        return [TemplateFile(fileName = 'OD+FLUO' + fileSuffix, 
+                             description = 'Measurement of optical density and'
+                                           ' fluorescent intensity')]
+    return []
+
+@router.post('/register')
+async def register(request: Request, data: RegistrationOption) \
+                  -> RegistrationResult:
+    context = request.state.context
+    service = ExperimentFileRegistration(context.config())
+    
+    fileType = data.fileType
+    if fileType not in service.availableFormat():
+        raise HTTPException(status_code = 400, detail = 'Invalid file type!')
+    
+    files = await request.form()
+    fileSuffixList = service.defaultSuffixes(fileType)
+    if len(files) != len(fileSuffixList):
+        raise HTTPException(status_code = 400, detail = 'Invalid file number!')
+    for key, value in files.items():
+        if value.size == 0:
+            raise HTTPException(status_code = 400, 
+                                detail = 
+                                'File {} has an invalid content!'.format(key))
+    
+    metadata = {}
+    for metadataEntry in service.metadata(fileType):
+        value = data.metadata.get(metadataEntry.ID, None)
+        if value is None:
+            if metadataEntry.mandatory:
+                raise HTTPException(status_code = 400, 
+                                    detail = 'Missing meta-data "{}"!'.\
+                                             format(metadataEntry.genericName))
+            value = metadataEntry.defaultValue
+        else:
+            if metadataEntry.valueType == list and type(value) == str:
+                metadata[metadataEntry.ID] = [X.strip() 
+                                              for X in value.split('\n')]
+            else:
+                metadata[metadataEntry.ID] = metadataEntry.valueType(value)
+    
+    filenameList = [X.file for X in files.values()]
+    result = service.registerFiles(fileType, filenameList, metadata)
+    
+    if not result.successful:
+        return RegistrationResult(message = 
+                                  'An error occurred during registration: {}'.\
+                                  format(result.message), 
+                                  experimentID = 0)
+    else:
+        return RegistrationResult(message = 'Experiment successfully registered', 
+                                  experimentID = result.ID)

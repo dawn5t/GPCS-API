@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Created on Sat Sep 20 16:39:33 2025
+@author: Tz Wang <wangtianze23@mails.ucas.ac.cn>
+"""
+
+from fastapi import APIRouter, Request, HTTPException
+from pydantic import BaseModel
+from application.query.Context import ContextQuery
+from application.registration.Context import ContextFileRegistration
+
+
+router = APIRouter(prefix = '/context', tags = ['context'])
+
+class Context(BaseModel):
+    ID: int
+    name: str
+    type: str
+    host: str
+
+class FileFormat(BaseModel):
+    name: str
+    defaultSuffixes: list[str]
+
+class ContextFileSpecification(BaseModel):
+    fileFormats: list[FileFormat]
+
+class MetadataSpecification(BaseModel):
+    ID: int
+    name: str
+    type: str
+    mandatory: bool = False
+    default: int | float | str | list | None = None
+
+class MetadataEntry(BaseModel):
+    ID: str
+    name: str
+    value: int | float | str | list | None
+
+class TemplateFile(BaseModel):
+    fileName: str
+    description: str
+
+class RegistrationOption(BaseModel):
+    fileType: str
+    metadata: list[MetadataEntry]
+
+class RegistrationResult(BaseModel):
+    message: str
+    contextID: int
+
+@router.get('/view')
+async def view(request: Request) -> list[Context]:
+    config = request.state.context.config()
+    
+    service = ContextQuery(config)
+    result = service.view()
+    return [Context(ID = ID, name = name, type = contextType, host = host) 
+            for ID, name, contextType, host in 
+                zip(result.IDs, result.names, result.types, result.hosts)]
+
+@router.get('/specs/file')
+async def fileSpecs(request: Request) -> ContextFileSpecification:
+    config = request.state.context.config()
+    service = ContextFileRegistration(config)
+    fileFormats = service.availableFormat()
+    suffixes = [service.defaultSuffixes(X) for X in fileFormats]
+    return ContextFileSpecification(fileFormats = 
+                                    [FileFormat(name = X, defaultSuffixes = Y)
+                                     for X, Y in zip(fileFormats, suffixes)])
+
+@router.get('/specs/metadata/{fileType}')
+async def metadataSpecs(request: Request, fileType: str) \
+                       -> list[MetadataSpecification]:
+    config = request.state.context.config()
+    service = ContextFileRegistration(config)
+    
+    specifications = []
+    for entry in service.metadata(fileType):
+        spec = MetadataSpecification(ID = entry.ID, name = entry.genericName, 
+                                     type = entry.valueType.__name__, 
+                                     mandatory = entry.mandatory, 
+                                     default = entry.defaultValue)
+        specifications.append(spec)        
+    return specifications
+
+@router.get('/templates/{fileType}')
+async def templates(request: Request, fileType: str) -> list[TemplateFile]:
+    config = request.state.context.config()
+    service = ContextFileRegistration(config)
+    defaultSuffixes = service.defaultSuffixes(fileType)
+    if len(defaultSuffixes) > 0:
+        fileSuffix = defaultSuffixes[0]
+    else:
+        fileSuffix = ''
+    
+    if fileType == 'Genbank':
+        return [TemplateFile(fileName = 'Replication' + fileSuffix, 
+                             description = 'Replication unit'), 
+                TemplateFile(fileName = 'Transcription' + fileSuffix, 
+                             description = 'Transcription unit'), 
+                TemplateFile(fileName = 'Translation' + fileSuffix, 
+                             description = 'Translation unit')]
+    return []
+
+@router.post('/register')
+async def register(request: Request, data: RegistrationOption) \
+                  -> RegistrationResult:
+    context = request.state.context
+    service = ContextFileRegistration(context.config())
+    
+    fileType = data.fileType
+    if fileType not in service.availableFormat():
+        raise HTTPException(status_code = 400, detail = 'Invalid file type!')
+    
+    files = await request.form()
+    fileSuffixList = service.defaultSuffixes(fileType)
+    if len(files) != len(fileSuffixList):
+        raise HTTPException(status_code = 400, detail = 'Invalid file number!')
+    for key, value in files.items():
+        if value.size == 0:
+            raise HTTPException(status_code = 400, 
+                                detail = 
+                                'File {} has an invalid content!'.format(key))
+    
+    metadata = {}
+    for metadataEntry in service.metadata(fileType):
+        value = data.metadata.get(metadataEntry.ID, None)
+        if value is None:
+            if metadataEntry.mandatory:
+                raise HTTPException(status_code = 400, 
+                                    detail = 'Missing meta-data "{}"!'.\
+                                             format(metadataEntry.genericName))
+            value = metadataEntry.defaultValue
+        else:
+            if metadataEntry.valueType == list and type(value) == str:
+                metadata[metadataEntry.ID] = [X.strip() 
+                                              for X in value.split('\n')]
+            else:
+                metadata[metadataEntry.ID] = metadataEntry.valueType(value)
+    
+    filenameList = [X.file for X in files.values()]
+    result = service.registerFiles(fileType, filenameList, metadata)
+    
+    if not result.successful or len(result.IDs) == 0:
+        return RegistrationResult(message = 
+                                  'An error occurred during registration: {}'.\
+                                  format(result.message), 
+                                  contextID = 0)
+    else:
+        return RegistrationResult(message = 'Context successfully registered', 
+                                  contextID = result.IDs[0])

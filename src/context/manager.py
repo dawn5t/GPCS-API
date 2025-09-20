@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+The classes for managing contexts.
+
+Created on Fri Sep 19 20:49:06 2025
+@author: Tz Wang <wangtianze23@mails.ucas.ac.cn>
+"""
+
+import os
+import shutil
+import tempfile
+import settings
+from infrastructure.config.Service import BaseServiceConfig
+
+
+class BaseContextManager:
+    """
+    The base class for context manager classes.
+    """
+    def __init__(self, contextID = ''):
+        """
+        Initialize a BaseContextManager object.
+
+        Parameters
+        ----------
+        contextID : str, optional
+            The identity of a context. 
+            The default is '', i.e. no context.
+
+        Returns
+        -------
+        None.
+        """
+        self.contextID = contextID
+        self.autoTempDirectory = None
+        self.temporaryDirectory = ''
+        self.defaultPrefix = 'default'
+        if contextID == '':
+            self.prefix = self.defaultPrefix
+        else:
+            self.prefix = contextID
+    
+    def __enter__(self) -> object:
+        """
+        Enter a runtime context with the context manager.
+
+        Returns
+        -------
+        BaseContextManager
+            The BaseContextManager object.
+        """
+        return self
+    
+    def __exit__(self, exceptionType: type, exceptionValue: object, 
+                 traceback: object) -> bool:
+        """
+        Exit a runtime context.
+
+        Parameters
+        ----------
+        exceptionType : type
+            A type object indicating the type of an exception raised 
+            in the context.
+        exceptionValue : object
+            An object representing the value of the exception raised.
+        traceback : object
+            A types.TracebackType object representing the traceback 
+            information associated with the exception.
+
+        Returns
+        -------
+        bool
+            Whether the exception raised in the context has been handled.
+        """
+        if self.autoTempDirectory is not None:
+            shutil.rmtree(self.autoTempDirectory)
+        return False
+    
+    def config(self) -> BaseServiceConfig:
+        """
+        Get the configuration for services provided by the backend.
+
+        Returns
+        -------
+        BaseServiceConfig
+            A BaseServiceConfig holding the configuration for the backend 
+            services.
+        """
+        return BaseServiceConfig(staticResourcePath = 
+                                 self.staticResourcePath(), 
+                                 temporaryResourcePath = 
+                                 self.temporaryResourcePath(), 
+                                 subprocessCommandPrefix = 
+                                 self.subprocessCommandPrefix())
+    
+    def debugging(self) -> bool:
+        """
+        Get the running mode of the application.
+
+        Returns
+        -------
+        bool
+            Whether the application is running in the debug mode.
+        """
+        return settings.DEBUG
+    
+    def staticResourcePath(self) -> str:
+        """
+        Get the path to the static resource.
+
+        Returns
+        -------
+        str
+            A string representing the path to the static resource.
+        """
+        if 'LOCAL_RESOURCE_ROOT' in dir(settings):
+            root = settings.LOCAL_RESOURCE_ROOT
+        else:
+            root = os.path.abspath(os.path.join(os.path.dirname(__file__), 
+                                                os.path.pardir,os.path.pardir))
+        
+        path = os.path.join(root, self.prefix)
+        if not os.path.exists(path):
+            os.makedirs(path)
+            self.createStaticResource(path)
+        if os.path.exists(path):
+            return path
+        raise Exception('Failed locating resources.')
+
+    def temporaryResourcePath(self) -> str:
+        """
+        Get the path to the temporary resource.
+
+        Returns
+        -------
+        str
+            A string representing the path to the temporary resource.
+        """
+        if self.temporaryDirectory == '':
+            if self.autoTempDirectory is None:
+                self.autoTempDirectory = tempfile.mkdtemp('GPCS')
+            return self.autoTempDirectory
+        return self.temporaryDirectory
+    
+    def subprocessCommandPrefix(self) -> str:
+        """
+        Get the path prefix (parent directory) of subprocess exectuables.
+
+        Returns
+        -------
+        str
+            A string representing the prefix of the path to all executables 
+            invoked as subprocesses.
+        """
+        if 'SUBPROCESS_COMMAND_PREFIX' in dir(settings):
+            return settings.SUBPROCESS_COMMAND_PREFIX
+        return ''
+    
+    def allowCommand(self) -> bool:
+        """
+        Determine if the current context allows changes to databases 
+        (i.e. performing the "update" command).
+
+        Returns
+        -------
+        bool
+            Whether the cuurent context allows changes to databases.
+        """
+        if len(self.contextID) > 0:
+            return True
+        if 'CONTEXT_DEFAULT_ALLOW_COMMAND' in dir(settings):
+            return settings.CONTEXT_DEFAULT_ALLOW_COMMAND
+        return True
+    
+    def authenticationURL(self) -> str:
+        """
+        Get a URL for authentication.
+
+        Returns
+        -------
+        str
+            A string representing the URL for authentication.
+        """
+        if 'CONTEXT_AUTHENTICATION_URL' in dir(settings):
+            return settings.CONTEXT_AUTHENTICATION_URL
+        return ''
+    
+    def createStaticResource(self, path: str):
+        """
+        Create a resource directory with a given path.
+
+        Parameters
+        ----------
+        path : str
+            A string representing the path to an existing directory.
+
+        Returns
+        -------
+        None.
+        """
+        if not (os.path.exists(path) and os.path.isdir(path)):
+            return
+        
+        defaultPath = os.path.join(settings.LOCAL_RESOURCE_ROOT, 
+                                   self.defaultPrefix)
+        if os.path.isdir(defaultPath):
+            shutil.copytree(defaultPath, path, dirs_exist_ok = True)
