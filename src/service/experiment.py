@@ -20,6 +20,9 @@ class Experiment(BaseModel):
     author: str
     recordCount: int
 
+class DeleteOption(BaseModel):
+    itemIDs: list[int] = []
+
 class FileFormat(BaseModel):
     name: str
     defaultSuffixes: list[str]
@@ -62,6 +65,12 @@ async def view(request: Request) -> list[Experiment]:
             for ID, name, date, author, recordCount in 
                 zip(result.IDs, result.names, result.dates, result.authors, 
                     result.recordCounts)]
+
+@router.post("/delete")
+async def delete(request: Request, data: DeleteOption):
+    config = request.state.context.config()
+    service = ExperimentFileRegistration(config)
+    return [service.remove(ID) for ID in data.itemIDs]
 
 @router.get('/specs/file')
 async def fileSpecs(request: Request) -> ExperimentFileSpecification:

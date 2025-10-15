@@ -19,6 +19,9 @@ class Context(BaseModel):
     type: str
     host: str
 
+class DeleteOption(BaseModel):
+    itemIDs: list[int] = []
+
 class FileFormat(BaseModel):
     name: str
     defaultSuffixes: list[str]
@@ -59,6 +62,12 @@ async def view(request: Request) -> list[Context]:
     return [Context(ID = ID, name = name, type = contextType, host = host) 
             for ID, name, contextType, host in 
                 zip(result.IDs, result.names, result.types, result.hosts)]
+
+@router.post("/delete")
+async def delete(request: Request, data: DeleteOption):
+    config = request.state.context.config()
+    service = ContextFileRegistration(config)
+    return [service.remove(ID) for ID in data.itemIDs]
 
 @router.get('/specs/file')
 async def fileSpecs(request: Request) -> ContextFileSpecification:

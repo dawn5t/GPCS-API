@@ -19,6 +19,9 @@ class Part(BaseModel):
     name: str
     sequence: str
 
+class DeleteOption(BaseModel):
+    itemIDs: list[int] = []
+
 class FileFormat(BaseModel):
     name: str
     defaultSuffixes: list[str]
@@ -61,6 +64,12 @@ async def view(request: Request) -> list[Part]:
             for ID, functionality, name, sequence in 
                 zip(result.IDs, result.functionalities, result.names, 
                     result.sequences)]
+
+@router.post("/delete")
+async def delete(request: Request, data: DeleteOption):
+    config = request.state.context.config()
+    service = PartFileRegistration(config)
+    return [service.remove(ID) for ID in data.itemIDs]
 
 @router.get('/specs/file')
 async def fileSpecs(request: Request) -> PartFileSpecification:
