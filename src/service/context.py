@@ -9,6 +9,7 @@ from fastapi import APIRouter, Request, HTTPException
 from pydantic import BaseModel
 from application.query.Context import ContextQuery
 from application.registration.Context import ContextFileRegistration
+from .reference import Reference
 
 
 router = APIRouter(prefix = '/context', tags = ['context'])
@@ -18,6 +19,9 @@ class Context(BaseModel):
     name: str
     type: str
     host: str
+
+class ContextDetail(Context):
+    references: list[Reference] = []
 
 class DeleteOption(BaseModel):
     itemIDs: list[int] = []
@@ -62,6 +66,19 @@ async def view(request: Request) -> list[Context]:
     return [Context(ID = ID, name = name, type = contextType, host = host) 
             for ID, name, contextType, host in 
                 zip(result.IDs, result.names, result.types, result.hosts)]
+
+@router.get('/detail/{ID}')
+async def viewDetail(request: Request, ID: int) -> ContextDetail:
+    config = request.state.context.config()
+    
+    service = ContextQuery(config)
+    result = service.viewDetail(ID)
+    return ContextDetail(ID = result.ID, name = result.name, 
+                         type = result.contextType, host = result.host, 
+                         references = [Reference(ID = X.ID, 
+                                                 namespace = X.namespace, 
+                                                 link = X.link) 
+                                       for X in result.references])
 
 @router.post("/delete")
 async def delete(request: Request, data: DeleteOption):

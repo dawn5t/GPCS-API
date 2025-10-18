@@ -20,6 +20,21 @@ class Experiment(BaseModel):
     author: str
     recordCount: int
 
+class ExperimentRecord(BaseModel):
+    ID: str
+    name: str
+    value: float
+    unit: str
+    contextID: int | None
+    partIDs: list[int] = []
+    
+class ExperimentDetail(BaseModel):
+    ID: int
+    name: str
+    date: str
+    author: str
+    records: list[ExperimentRecord] = []
+
 class DeleteOption(BaseModel):
     itemIDs: list[int] = []
 
@@ -65,6 +80,21 @@ async def view(request: Request) -> list[Experiment]:
             for ID, name, date, author, recordCount in 
                 zip(result.IDs, result.names, result.dates, result.authors, 
                     result.recordCounts)]
+        
+@router.get('/detail/{ID}')
+async def viewDetail(request: Request, ID: int) -> ExperimentDetail:
+    config = request.state.context.config()
+    
+    service = ExperimentQuery(config)
+    result = service.viewDetail(ID)
+    return ExperimentDetail(ID = result.ID, name = result.name, 
+                            date = result.date, author = result.author, 
+                            records = 
+                            [ExperimentRecord(ID = X.ID, name = X.name, 
+                                              value = X.value, unit = X.unit, 
+                                              contextID = X.contextID, 
+                                              partIDs = X.partIDs) 
+                             for X in result.records])
 
 @router.post("/delete")
 async def delete(request: Request, data: DeleteOption):

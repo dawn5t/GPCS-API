@@ -9,6 +9,7 @@ from fastapi import APIRouter, Request, HTTPException
 from pydantic import BaseModel
 from application.query.Part import PartQuery
 from application.registration.Part import PartFileRegistration
+from .reference import Reference
 
 
 router = APIRouter(prefix = '/part', tags = ['part'])
@@ -18,6 +19,9 @@ class Part(BaseModel):
     functionality: str
     name: str
     sequence: str
+
+class PartDetail(Part):
+    references: list[Reference] = []
 
 class DeleteOption(BaseModel):
     itemIDs: list[int] = []
@@ -64,6 +68,19 @@ async def view(request: Request) -> list[Part]:
             for ID, functionality, name, sequence in 
                 zip(result.IDs, result.functionalities, result.names, 
                     result.sequences)]
+
+@router.get('/detail/{ID}')
+async def viewDetail(request: Request, ID: int) -> PartDetail:
+    config = request.state.context.config()
+    
+    service = PartQuery(config)
+    result = service.viewDetail(ID)
+    return PartDetail(ID = result.ID, functionality = result.functionality, 
+                      name = result.name, sequence = result.sequence, 
+                      references = [Reference(ID = X.ID, 
+                                              namespace = X.namespace, 
+                                              link = X.link) 
+                                    for X in result.references])
 
 @router.post("/delete")
 async def delete(request: Request, data: DeleteOption):
