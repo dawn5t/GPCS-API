@@ -12,7 +12,7 @@ from application.registration.Context import ContextFileRegistration
 from .reference import Reference
 
 
-router = APIRouter(prefix = '/context', tags = ['context'])
+router = APIRouter(prefix = '/api/context', tags = ['context'])
 
 class Context(BaseModel):
     ID: int

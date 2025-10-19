@@ -12,7 +12,7 @@ from application.registration.Part import PartFileRegistration
 from .reference import Reference
 
 
-router = APIRouter(prefix = '/part', tags = ['part'])
+router = APIRouter(prefix = '/api/part', tags = ['part'])
 
 class Part(BaseModel):
     ID: int

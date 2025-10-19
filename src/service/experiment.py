@@ -11,7 +11,7 @@ from application.query.Experiment import ExperimentQuery
 from application.registration.Experiment import ExperimentFileRegistration
 
 
-router = APIRouter(prefix = '/experiment', tags = ['experiment'])
+router = APIRouter(prefix = '/api/experiment', tags = ['experiment'])
 
 class Experiment(BaseModel):
     ID: int
