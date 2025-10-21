@@ -9,6 +9,7 @@ from fastapi import APIRouter, Request, HTTPException
 from pydantic import BaseModel
 from application.query.Part import PartQuery
 from application.registration.Part import PartFileRegistration
+from .measure import Measure
 from .reference import Reference
 
 
@@ -20,7 +21,13 @@ class Part(BaseModel):
     name: str
     sequence: str
 
+class PartProperty(BaseModel):
+    measure: Measure
+    environment: list[Measure] = []
+    referenceID: int | None = None
+
 class PartDetail(Part):
+    properties: dict[str, list[PartProperty]] = {}
     references: list[Reference] = []
 
 class DeleteOption(BaseModel):
@@ -75,8 +82,22 @@ async def viewDetail(request: Request, ID: int) -> PartDetail:
     
     service = PartQuery(config)
     result = service.viewDetail(ID)
+    uniquePropertyNames = set(X.name for X in result.properties)
+    properties = {name: 
+                  [PartProperty(name = X.name, 
+                                measure = Measure(name = X.property.name, 
+                                                  value = X.property.value,
+                                                  unit = X.property.unit), 
+                                environment = [Measure(name = Y.name, 
+                                                       value = Y.value, 
+                                                       unit = Y.unit) 
+                                               for Y in X.environment], 
+                                referenceID = X.referenceID) 
+                   for X in result.properties] 
+                  for name in uniquePropertyNames}
     return PartDetail(ID = result.ID, functionality = result.functionality, 
                       name = result.name, sequence = result.sequence, 
+                      properties = properties, 
                       references = [Reference(ID = X.ID, 
                                               namespace = X.namespace, 
                                               link = X.link) 
