@@ -7,7 +7,7 @@ Created on Sat Sep 20 16:39:33 2025
 
 from fastapi import APIRouter, Request, HTTPException
 from pydantic import BaseModel
-from application.query.Context import ContextQuery
+from application.query.Context import ContextQuery, UnitView
 from application.registration.Context import ContextFileRegistration
 from .reference import Reference
 
@@ -20,7 +20,14 @@ class Context(BaseModel):
     type: str
     host: str
 
+class Unit(BaseModel):
+    name: str
+    type: str
+    subunits: list['Unit'] = []
+    references: list[Reference] = []
+    
 class ContextDetail(Context):
+    unit: Unit | None = None
     references: list[Reference] = []
 
 class DeleteOption(BaseModel):
@@ -67,6 +74,13 @@ async def view(request: Request) -> list[Context]:
             for ID, name, contextType, host in 
                 zip(result.IDs, result.names, result.types, result.hosts)]
 
+def assembleUnit(unit: UnitView) -> Unit:
+    return Unit(name = unit.name, type = unit.unitType, 
+                subunits = [assembleUnit(X) for X in unit.subunits], 
+                references = [Reference(ID = X.ID, namespace = X.namespace, 
+                                        link = X.link) 
+                              for X in unit.references])
+
 @router.get('/detail/{ID}')
 async def viewDetail(request: Request, ID: int) -> ContextDetail:
     config = request.state.context.config()
@@ -75,6 +89,8 @@ async def viewDetail(request: Request, ID: int) -> ContextDetail:
     result = service.viewDetail(ID)
     return ContextDetail(ID = result.ID, name = result.name, 
                          type = result.contextType, host = result.host, 
+                         unit = None if result.unit is None 
+                                else assembleUnit(result.unit), 
                          references = [Reference(ID = X.ID, 
                                                  namespace = X.namespace, 
                                                  link = X.link) 
