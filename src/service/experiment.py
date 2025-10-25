@@ -9,6 +9,7 @@ from fastapi import APIRouter, Request, HTTPException
 from pydantic import BaseModel
 from application.query.Experiment import ExperimentQuery
 from application.registration.Experiment import ExperimentFileRegistration
+from .measure import Measure
 
 
 router = APIRouter(prefix = '/api/experiment', tags = ['experiment'])
@@ -27,6 +28,7 @@ class ExperimentRecord(BaseModel):
     unit: str
     contextID: int | None
     partIDs: list[int] = []
+    environment: list[Measure] = []
     
 class ExperimentDetail(BaseModel):
     ID: int
@@ -93,7 +95,12 @@ async def viewDetail(request: Request, ID: int) -> ExperimentDetail:
                             [ExperimentRecord(ID = X.ID, name = X.name, 
                                               value = X.value, unit = X.unit, 
                                               contextID = X.contextID, 
-                                              partIDs = X.partIDs) 
+                                              partIDs = X.partIDs, 
+                                              environment = 
+                                              [Measure(name = Y.name, 
+                                                       value = Y.value, 
+                                                       unit = Y.unit) 
+                                               for Y in X.environment]) 
                              for X in result.records])
 
 @router.post("/delete")
