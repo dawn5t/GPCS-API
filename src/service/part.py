@@ -28,6 +28,9 @@ class PartProperty(BaseModel):
 
 class PartDetail(Part):
     properties: dict[str, list[PartProperty]] = {}
+    startSite: int = 0
+    insertStart: int = 0
+    insertStop: int | None = None
     references: list[Reference] = []
 
 class DeleteOption(BaseModel):
@@ -96,7 +99,10 @@ async def viewDetail(request: Request, ID: int) -> PartDetail:
                    for X in result.properties] 
                   for name in uniquePropertyNames}
     return PartDetail(ID = result.ID, functionality = result.functionality, 
-                      name = result.name, sequence = result.sequence, 
+                      name = result.name, sequence = result.sequence.sequence, 
+                      startSite = result.sequence.start, 
+                      insertStart = result.sequence.insertStart, 
+                      insertStop = result.sequence.insertStop, 
                       properties = properties, 
                       references = [Reference(ID = X.ID, 
                                               namespace = X.namespace, 
