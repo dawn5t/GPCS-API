@@ -8,7 +8,9 @@ Created on Sat Sep 20 16:46:58 2025
 from fastapi import APIRouter, Request, HTTPException
 from pydantic import BaseModel
 from application.query.Experiment import ExperimentQuery
+from application.query.Pagination import PaginationOption
 from application.registration.Experiment import ExperimentFileRegistration
+from .pagination import PaginationResult
 from .measure import Measure
 
 
@@ -36,6 +38,10 @@ class ExperimentDetail(BaseModel):
     date: str
     author: str
     records: list[ExperimentRecord] = []
+
+class ViewResult(BaseModel):
+    pagination: PaginationResult
+    experiments: list[Experiment] = []
 
 class DeleteOption(BaseModel):
     itemIDs: list[int] = []
@@ -72,17 +78,24 @@ class RegistrationResult(BaseModel):
     experimentID: int
 
 @router.get('/view')
-async def view(request: Request) -> list[Experiment]:
+async def view(request: Request, pageIndex: int = 1, 
+               pageSize: int = 100) -> ViewResult:
     config = request.state.context.config()
     
     service = ExperimentQuery(config)
-    result = service.view()
-    return [Experiment(ID = ID, name = name, date = date, author = author, 
-                       recordCount = recordCount) 
-            for ID, name, date, author, recordCount in 
-                zip(result.IDs, result.names, result.dates, result.authors, 
-                    result.recordCounts)]
-        
+    result = service.view(PaginationOption(pageIndex - 1, pageSize))
+    experiments = [Experiment(ID = ID, name = name, date = date, 
+                              author = author, recordCount = recordCount) 
+                   for ID, name, date, author, recordCount in 
+                       zip(result.IDs, result.names, result.dates, 
+                           result.authors, result.recordCounts)]
+    pagination = PaginationResult(pageCount = result.pagination.pageCount, 
+                                  pageIndex = result.pagination.pageIndex + 1, 
+                                  itemCount = result.pagination.itemCount, 
+                                  start = result.pagination.start, 
+                                  stop = result.pagination.stop)
+    return ViewResult(pagination = pagination, experiments = experiments)  
+
 @router.get('/detail/{ID}')
 async def viewDetail(request: Request, ID: int) -> ExperimentDetail:
     config = request.state.context.config()

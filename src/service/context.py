@@ -8,7 +8,9 @@ Created on Sat Sep 20 16:39:33 2025
 from fastapi import APIRouter, Request, HTTPException
 from pydantic import BaseModel
 from application.query.Context import ContextQuery, UnitView
+from application.query.Pagination import PaginationOption
 from application.registration.Context import ContextFileRegistration
+from .pagination import PaginationResult
 from .reference import Reference
 
 
@@ -29,6 +31,10 @@ class Unit(BaseModel):
 class ContextDetail(Context):
     unit: Unit | None = None
     references: list[Reference] = []
+
+class ViewResult(BaseModel):
+    pagination: PaginationResult
+    contexts: list[Context] = []
 
 class DeleteOption(BaseModel):
     itemIDs: list[int] = []
@@ -65,14 +71,21 @@ class RegistrationResult(BaseModel):
     contextID: int
 
 @router.get('/view')
-async def view(request: Request) -> list[Context]:
+async def view(request: Request, pageIndex: int = 1, 
+               pageSize: int = 100) -> ViewResult:
     config = request.state.context.config()
     
     service = ContextQuery(config)
-    result = service.view()
-    return [Context(ID = ID, name = name, type = contextType, host = host) 
-            for ID, name, contextType, host in 
-                zip(result.IDs, result.names, result.types, result.hosts)]
+    result = service.view(PaginationOption(pageIndex - 1, pageSize))
+    contexts = [Context(ID = ID, name = name, type = contextType, host = host) 
+                for ID, name, contextType, host in 
+                    zip(result.IDs, result.names, result.types, result.hosts)]
+    pagination = PaginationResult(pageCount = result.pagination.pageCount, 
+                                  pageIndex = result.pagination.pageIndex + 1, 
+                                  itemCount = result.pagination.itemCount, 
+                                  start = result.pagination.start, 
+                                  stop = result.pagination.stop)
+    return ViewResult(pagination = pagination, contexts = contexts) 
 
 def assembleUnit(unit: UnitView) -> Unit:
     return Unit(name = unit.name, type = unit.unitType, 

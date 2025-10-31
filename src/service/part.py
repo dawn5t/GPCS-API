@@ -7,9 +7,11 @@ Created on Fri Sep 19 20:43:37 2025
 
 from fastapi import APIRouter, Request, HTTPException
 from pydantic import BaseModel
+from application.query.Pagination import PaginationOption
 from application.query.Part import PartQuery
 from application.registration.Part import PartFileRegistration
 from .measure import Measure
+from .pagination import PaginationResult
 from .reference import Reference
 
 
@@ -32,6 +34,10 @@ class PartDetail(Part):
     insertStart: int = 0
     insertStop: int | None = None
     references: list[Reference] = []
+
+class ViewResult(BaseModel):
+    pagination: PaginationResult
+    parts: list[Part] = []
 
 class DeleteOption(BaseModel):
     itemIDs: list[int] = []
@@ -68,16 +74,23 @@ class RegistrationResult(BaseModel):
     partID: int
 
 @router.get('/view')
-async def view(request: Request) -> list[Part]:
+async def view(request: Request, pageIndex: int = 1, 
+               pageSize: int = 100) -> ViewResult:
     config = request.state.context.config()
     
     service = PartQuery(config)
-    result = service.view()
-    return [Part(ID = ID, functionality = functionality, 
-                 name = name, sequence = sequence) 
-            for ID, functionality, name, sequence in 
-                zip(result.IDs, result.functionalities, result.names, 
-                    result.sequences)]
+    result = service.view(PaginationOption(pageIndex - 1, pageSize))
+    parts = [Part(ID = ID, functionality = functionality, 
+                  name = name, sequence = sequence) 
+             for ID, functionality, name, sequence in 
+                 zip(result.IDs, result.functionalities, result.names, 
+                     result.sequences)]
+    pagination = PaginationResult(pageCount = result.pagination.pageCount, 
+                                  pageIndex = result.pagination.pageIndex + 1, 
+                                  itemCount = result.pagination.itemCount, 
+                                  start = result.pagination.start, 
+                                  stop = result.pagination.stop)
+    return ViewResult(pagination = pagination, parts = parts)
 
 @router.get('/detail/{ID}')
 async def viewDetail(request: Request, ID: int) -> PartDetail:
