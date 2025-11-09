@@ -8,8 +8,10 @@ Created on Sat Sep 20 16:39:33 2025
 from fastapi import APIRouter, Request, HTTPException
 from pydantic import BaseModel
 from application.query.Context import ContextQuery, UnitView
+from application.query.Filter import QueryFilter
 from application.query.Pagination import PaginationOption
 from application.registration.Context import ContextFileRegistration
+from .filter import FilterParser
 from .pagination import PaginationResult
 from .reference import Reference
 
@@ -71,12 +73,15 @@ class RegistrationResult(BaseModel):
     contextID: int
 
 @router.get('/view')
-async def view(request: Request, pageIndex: int = 1, 
-               pageSize: int = 100) -> ViewResult:
+async def view(request: Request, pageIndex: int = 1, pageSize: int = 100, 
+               filter: str = '') -> ViewResult:
     config = request.state.context.config()
     
     service = ContextQuery(config)
-    result = service.view(PaginationOption(pageIndex - 1, pageSize))
+    filters = [QueryFilter(X.name, X.operator, X.value) 
+               for X in FilterParser.parseString(filter)]
+    result = service.view(filters, PaginationOption(pageIndex - 1, pageSize))
+    
     contexts = [Context(ID = ID, name = name, type = contextType, host = host) 
                 for ID, name, contextType, host in 
                     zip(result.IDs, result.names, result.types, result.hosts)]

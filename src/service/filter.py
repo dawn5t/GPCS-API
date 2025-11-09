@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Created on Sat Nov  8 17:12:59 2025
+@author: Tz Wang <wangtianze23@mails.ucas.ac.cn>
+"""
+
+from pydantic import BaseModel
+
+
+class QueryFilter(BaseModel):
+    name: str
+    operator: str
+    value: object | None = None
+
+class FilterParser:
+    @staticmethod
+    def parseString(filterString: str) -> list[QueryFilter]:
+        clauses = filterString.split(',')
+        operators = ['=' if '=' in X else '@' if '@' in X else None 
+                     for X in clauses]
+        names = [X[:X.index(Y)].strip() 
+                 for X, Y in zip(clauses, operators) if Y is not None]
+        values = [X[X.index(Y) + 1:].strip() 
+                  for X, Y in zip(clauses, operators) if Y is not None]
+        return [QueryFilter(name = X, operator = Y, value = Z) 
+                for X, Y, Z in zip(names, operators, values) if len(Z) > 0]

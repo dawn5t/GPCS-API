@@ -7,9 +7,11 @@ Created on Fri Sep 19 20:43:37 2025
 
 from fastapi import APIRouter, Request, HTTPException
 from pydantic import BaseModel
+from application.query.Filter import QueryFilter
 from application.query.Pagination import PaginationOption
 from application.query.Part import PartQuery
 from application.registration.Part import PartFileRegistration
+from .filter import FilterParser
 from .measure import Measure
 from .pagination import PaginationResult
 from .reference import Reference
@@ -74,12 +76,15 @@ class RegistrationResult(BaseModel):
     partID: int
 
 @router.get('/view')
-async def view(request: Request, pageIndex: int = 1, 
-               pageSize: int = 100) -> ViewResult:
+async def view(request: Request, pageIndex: int = 1, pageSize: int = 100, 
+               filter: str = '') -> ViewResult:
     config = request.state.context.config()
     
     service = PartQuery(config)
-    result = service.view(PaginationOption(pageIndex - 1, pageSize))
+    filters = [QueryFilter(X.name, X.operator, X.value) 
+               for X in FilterParser.parseString(filter)]
+    result = service.view(filters, PaginationOption(pageIndex - 1, pageSize))
+    
     parts = [Part(ID = ID, functionality = functionality, 
                   name = name, sequence = sequence) 
              for ID, functionality, name, sequence in 
