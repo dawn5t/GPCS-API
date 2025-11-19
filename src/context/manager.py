@@ -35,6 +35,7 @@ class BaseContextManager:
         self.contextID = contextID
         self.autoTempDirectory = None
         self.temporaryDirectory = ''
+        self.databaseReferenceBaseUrl = ''
         self.defaultPrefix = 'default'
         if contextID == '':
             self.prefix = self.defaultPrefix
@@ -92,7 +93,10 @@ class BaseContextManager:
                                  temporaryResourcePath = 
                                  self.temporaryResourcePath(), 
                                  subprocessCommandPrefix = 
-                                 self.subprocessCommandPrefix())
+                                 self.subprocessCommandPrefix(), 
+                                 databaseReferenceBaseUrlMap = 
+                                 settings.REFERENCE_DATABASE_BASEURL, 
+                                 debugOutput = self.debugging())
     
     def debugging(self) -> bool:
         """

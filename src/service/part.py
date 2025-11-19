@@ -122,7 +122,8 @@ async def viewDetail(request: Request, ID: int) -> PartDetail:
                       insertStart = result.sequence.insertStart, 
                       insertStop = result.sequence.insertStop, 
                       properties = properties, 
-                      references = [Reference(ID = X.ID, 
+                      references = [Reference(type = X.referenceType, 
+                                              ID = X.ID, 
                                               namespace = X.namespace, 
                                               link = X.link) 
                                     for X in result.references])

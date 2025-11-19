@@ -95,7 +95,8 @@ async def view(request: Request, pageIndex: int = 1, pageSize: int = 100,
 def assembleUnit(unit: UnitView) -> Unit:
     return Unit(name = unit.name, type = unit.unitType, 
                 subunits = [assembleUnit(X) for X in unit.subunits], 
-                references = [Reference(ID = X.ID, namespace = X.namespace, 
+                references = [Reference(type = X.referenceType, 
+                                        ID = X.ID, namespace = X.namespace, 
                                         link = X.link) 
                               for X in unit.references])
 
@@ -109,7 +110,8 @@ async def viewDetail(request: Request, ID: int) -> ContextDetail:
                          type = result.contextType, host = result.host, 
                          unit = None if result.unit is None 
                                 else assembleUnit(result.unit), 
-                         references = [Reference(ID = X.ID, 
+                         references = [Reference(type = X.referenceType, 
+                                                 ID = X.ID, 
                                                  namespace = X.namespace, 
                                                  link = X.link) 
                                        for X in result.references])

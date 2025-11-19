@@ -18,5 +18,9 @@ DEBUG = True
 # Local (static) resources (datasets, species, etc.)
 LOCAL_RESOURCE_ROOT = BASE_DIR / 'local'
 
+REFERENCE_DATABASE_BASEURL = {
+    'database': 'http://localhost/'
+}
+
 CONTEXT_DEFAULT_ALLOW_COMMAND = True
 CONTEXT_AUTHENTICATION_URL = ''

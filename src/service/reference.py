@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 
 class Reference(BaseModel):
+    type: str
     ID: str
     namespace: str
     link: str
