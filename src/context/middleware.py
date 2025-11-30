@@ -23,8 +23,11 @@ class BaseContextMiddleware(BaseHTTPMiddleware):
         # Extract contextID from query parameters or form data
         contextID = request.query_params.get('context', '')
         if contextID == '' and request.method.lower() == 'post':
-            body = await request.json()
-            contextID = str(body.get('context', '')).strip()
+            try:
+                body = await request.json()
+                contextID = str(body.get('context', '')).strip()
+            except Exception:
+                pass
 
         # Use BaseContextManager to manage the context
         with BaseContextManager(contextID) as context:

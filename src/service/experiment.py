@@ -5,8 +5,10 @@ Created on Sat Sep 20 16:46:58 2025
 @author: Tz Wang <wangtianze23@mails.ucas.ac.cn>
 """
 
-from fastapi import APIRouter, Request, HTTPException
-from pydantic import BaseModel
+import os
+import tempfile
+from fastapi import APIRouter, Request, HTTPException, UploadFile
+from pydantic import BaseModel, Json
 from application.query.Experiment import ExperimentQuery
 from application.query.Filter import QueryFilter
 from application.query.Pagination import PaginationOption
@@ -63,8 +65,7 @@ class MetadataSpecification(BaseModel):
     default: int | float | str | list | None = None
 
 class MetadataEntry(BaseModel):
-    ID: str
-    name: str
+    ID: int
     value: int | float | str | list | None
 
 class TemplateFile(BaseModel):
@@ -169,8 +170,8 @@ async def templates(request: Request, fileType: str) -> list[TemplateFile]:
     return []
 
 @router.post('/register')
-async def register(request: Request, data: RegistrationOption) \
-                  -> RegistrationResult:
+async def register(request: Request, data: Json[RegistrationOption], 
+                   files: list[UploadFile] = []) -> RegistrationResult:
     context = request.state.context
     service = ExperimentFileRegistration(context.config())
     
@@ -178,19 +179,19 @@ async def register(request: Request, data: RegistrationOption) \
     if fileType not in service.availableFormat():
         raise HTTPException(status_code = 400, detail = 'Invalid file type!')
     
-    files = await request.form()
     fileSuffixList = service.defaultSuffixes(fileType)
     if len(files) != len(fileSuffixList):
         raise HTTPException(status_code = 400, detail = 'Invalid file number!')
-    for key, value in files.items():
-        if value.size == 0:
+    for file in files:
+        if file.size == 0:
             raise HTTPException(status_code = 400, 
-                                detail = 
-                                'File {} has an invalid content!'.format(key))
+                                detail = 'File {} has an invalid content!'.
+                                         format(file.filename))
     
     metadata = {}
     for metadataEntry in service.metadata(fileType):
-        value = data.metadata.get(metadataEntry.ID, None)
+        value = next(iter(X.value for X in data.metadata 
+                          if X.ID == metadataEntry.ID), None)
         if value is None:
             if metadataEntry.mandatory:
                 raise HTTPException(status_code = 400, 
@@ -199,13 +200,32 @@ async def register(request: Request, data: RegistrationOption) \
             value = metadataEntry.defaultValue
         else:
             if metadataEntry.valueType == list and type(value) == str:
-                metadata[metadataEntry.ID] = [X.strip() 
-                                              for X in value.split('\n')]
+                value = [X.strip() for X in value.split('\n')]
             else:
-                metadata[metadataEntry.ID] = metadataEntry.valueType(value)
+                try:
+                    value = metadataEntry.valueType(value)
+                except (TypeError, ValueError):
+                    value = metadataEntry.defaultValue
+        
+        metadata[metadataEntry.ID] = value
     
-    filenameList = [X.file for X in files.values()]
-    result = service.registerFiles(fileType, filenameList, metadata)
+    tempFilenameList = []
+    for file, suffix in zip(files, fileSuffixList):
+        # Dump uploaded files into temporary files
+        tempFilename = tempfile.mktemp(suffix = suffix)
+        try:
+            with open(tempFilename, 'wb') as tempFile:
+                tempFile.write(await file.read())
+                tempFilenameList.append(tempFilename)
+                tempFile.close()
+        except:
+            # Dumping failed; clear all temporary files
+            for tempFilename in tempFilenameList:
+                os.remove(tempFilename)
+            return RegistrationResult(message = 'An error occurs during '
+                                                'file processing!')
+    
+    result = service.registerFiles(fileType, tempFilenameList, metadata)
     
     if not result.successful:
         return RegistrationResult(message = 
