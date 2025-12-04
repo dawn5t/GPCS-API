@@ -14,6 +14,7 @@ from application.query.Filter import QueryFilter
 from application.query.Pagination import PaginationOption
 from application.registration.Context import ContextFileRegistration
 from .filter import FilterParser
+from .metadata import MetadataEntry, MetadataSpecification
 from .pagination import PaginationResult
 from .reference import Reference
 
@@ -49,17 +50,6 @@ class FileFormat(BaseModel):
 
 class ContextFileSpecification(BaseModel):
     fileFormats: list[FileFormat]
-
-class MetadataSpecification(BaseModel):
-    ID: int
-    name: str
-    type: str
-    mandatory: bool = False
-    default: int | float | str | list | None = None
-
-class MetadataEntry(BaseModel):
-    ID: int
-    value: int | float | str | list | None
 
 class TemplateFile(BaseModel):
     fileName: str

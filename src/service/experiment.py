@@ -14,8 +14,10 @@ from application.query.Filter import QueryFilter
 from application.query.Pagination import PaginationOption
 from application.registration.Experiment import ExperimentFileRegistration
 from .filter import FilterParser
-from .pagination import PaginationResult
 from .measure import Measure
+from .metadata import MetadataEntry, MetadataSpecification
+from .pagination import PaginationResult
+from .reference import Reference
 
 
 router = APIRouter(prefix = '/api/experiment', tags = ['experiment'])
@@ -41,7 +43,9 @@ class ExperimentDetail(BaseModel):
     name: str
     date: str
     author: str
+    globalEnvironment: list[Measure] = []
     records: list[ExperimentRecord] = []
+    references: list[Reference] = []
 
 class ViewResult(BaseModel):
     pagination: PaginationResult
@@ -56,17 +60,6 @@ class FileFormat(BaseModel):
 
 class ExperimentFileSpecification(BaseModel):
     fileFormats: list[FileFormat]
-
-class MetadataSpecification(BaseModel):
-    ID: int
-    name: str
-    type: str
-    mandatory: bool = False
-    default: int | float | str | list | None = None
-
-class MetadataEntry(BaseModel):
-    ID: int
-    value: int | float | str | list | None
 
 class TemplateFile(BaseModel):
     fileName: str
@@ -108,19 +101,23 @@ async def viewDetail(request: Request, ID: int) -> ExperimentDetail:
     
     service = ExperimentQuery(config)
     result = service.viewDetail(ID)
-    return ExperimentDetail(ID = result.ID, name = result.name, 
-                            date = result.date, author = result.author, 
-                            records = 
-                            [ExperimentRecord(ID = X.ID, name = X.name, 
-                                              value = X.value, unit = X.unit, 
-                                              contextID = X.contextID, 
-                                              partIDs = X.partIDs, 
-                                              environment = 
-                                              [Measure(name = Y.name, 
+    globalEnvironment = [Measure(name = X.name, value = X.value, unit = X.unit) 
+                         for X in result.globalEnvironment]
+    records = [ExperimentRecord(ID = X.ID, name = X.name, 
+                                value = X.value, unit = X.unit, 
+                                contextID = X.contextID, partIDs = X.partIDs, 
+                                environment = [Measure(name = Y.name, 
                                                        value = Y.value, 
                                                        unit = Y.unit) 
                                                for Y in X.environment]) 
-                             for X in result.records])
+               for X in result.records]
+    references = [Reference(type = X.referenceType, ID = X.ID, 
+                            namespace = X.namespace, link = X.link) 
+                  for X in result.references]
+    return ExperimentDetail(ID = result.ID, name = result.name, 
+                            date = result.date, author = result.author, 
+                            globalEnvironment = globalEnvironment, 
+                            records = records, references = references)
 
 @router.post("/delete")
 async def delete(request: Request, data: DeleteOption):

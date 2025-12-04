@@ -15,6 +15,7 @@ from application.query.Part import PartQuery
 from application.registration.Part import PartFileRegistration
 from .filter import FilterParser
 from .measure import Measure
+from .metadata import MetadataEntry, MetadataSpecification
 from .pagination import PaginationResult
 from .reference import Reference
 
@@ -52,17 +53,6 @@ class FileFormat(BaseModel):
 
 class PartFileSpecification(BaseModel):
     fileFormats: list[FileFormat]
-
-class MetadataSpecification(BaseModel):
-    ID: int
-    name: str
-    type: str
-    mandatory: bool = False
-    default: int | float | str | list | None = None
-
-class MetadataEntry(BaseModel):
-    ID: int
-    value: int | float | str | list | None
 
 class TemplateFile(BaseModel):
     fileName: str
