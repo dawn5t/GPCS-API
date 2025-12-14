@@ -32,7 +32,7 @@ class Experiment(BaseModel):
 class ExperimentRecord(BaseModel):
     ID: str
     name: str
-    value: float
+    value: int | float | str
     unit: str
     contextID: int | None
     partIDs: list[int] = []
@@ -160,7 +160,7 @@ async def templates(request: Request, fileType: str) -> list[TemplateFile]:
     else:
         fileSuffix = ''
     
-    if fileType == 'XTSV':
+    if fileType in ('CSV', 'XTSV'):
         return [TemplateFile(fileName = 'OD+FLUO' + fileSuffix, 
                              description = 'Measurement of optical density and'
                                            ' fluorescent intensity')]

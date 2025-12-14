@@ -160,7 +160,7 @@ async def templates(request: Request, fileType: str) -> list[TemplateFile]:
     else:
         fileSuffix = ''
     
-    if fileType == 'Genbank':
+    if fileType in ('Genbank', 'Snapgene'):
         return [TemplateFile(fileName = 'Promoter' + fileSuffix, 
                              description = 'Promoter'), 
                 TemplateFile(fileName = 'RBS' + fileSuffix, 
