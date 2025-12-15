@@ -1,0 +1,67 @@
+LOCUS       ZYX55                   2315 bp ds-DNA     circular SYN 21-JAN-2021
+DEFINITION  .
+ACCESSION   .
+VERSION     .
+SOURCE      synthetic DNA construct
+  ORGANISM  recombinant plasmid
+FEATURES             Location/Qualifiers
+     source          1..2315
+                     /organism="recombinant plasmid"
+                     /mol_type="other DNA"
+     misc_feature    244..249
+                     /label=BsaI
+     misc_feature    251..254
+                     /label=C scar
+     terminator      255..424
+                     /label=DT101
+     misc_feature    425..428
+                     /label=D scar
+     misc_feature    430..435
+                     /label=BsaI(1)
+     rep_origin      548..1230
+                     /label=cColE1
+     gene            complement(1325..1987)
+                     /label=sdAmpR
+     misc_feature    complement(1988..2315)
+                     /label=mumLINK3
+ORIGIN
+        1 gacgtctaag aaaccattat tatcatgaca ttaacctata aaaataggcg tatcacgagg
+       61 ccctttcgtc tcgcgcgttt cggtgatgac ggtgaaaacc tctgacacat gcagctcccg
+      121 gagacggtca cagcttgtct gtaagcggat gccgggagca gacaagcccg tcagggcgcg
+      181 tcagcgggtg ttggcgggtg tcggggctgg cttaactatg cggcatcaga gcagattgta
+      241 ctgggtctca taaatcttta aaaagaaacc tccgcattgc ggaggtttcg ccttttgata
+      301 ctctgtctga agtaattctt gccgcagtga aaaatggcgc ccatcggcgc cattttttta
+      361 tgcttccatt agaaagcaaa aagcctgcta gaaagcaggc ttttttgaat ttggctcctc
+      421 tgaccctcag agaccgagcg gtatcagctc actcaaaggc ggtaatacgg ttatccacag
+      481 aatcagggga taacgcagga aagaacatgt gagcaaaagg ccagcaaaag gccaggaacc
+      541 gtaaaaaggc cgcgttgctg gcgtttttcc ataggctccg cccccctgac gagcatcaca
+      601 aaaatcgacg ctcaagtcag aggtggcgaa acccgacagg actataaaga taccaggcgt
+      661 ttccccctgg aagctccctc gtgcgctctc ctgttccgac cctgccgctt accggatacc
+      721 tgtccgcctt tctcccttcg ggaagcgtgg cgctttctca tagctcacgc tgtaggtatc
+      781 tcagttcggt gtaggtcgtt cgctccaagc tgggctgtgt gcacgaaccc cccgttcagc
+      841 ccgaccgctg cgccttatcc ggtaactatc gtcttgagcc caacccggta agacacgact
+      901 tatcgccact ggcagcagcc actggtaaca ggattagcag agcgaggtat gtaggcggtg
+      961 ctacagagtt cttgaagtgg tggcctaact acggctacac tagaagaaca gtatttggta
+     1021 tctgcgctct gctgaagcca gttaccttcg gaaaaagagt tggtagctct tgatccggca
+     1081 aacaaaccac cgctggtagc ggtggttttt ttgtttgcaa gcagcagatt acgcgcagaa
+     1141 aaaaaggatc tcaagaagat cctttgatct tttctacggg gtctgacgct cagtggaacg
+     1201 aaaactcacg ttaagggatt ttggtcatga gattatcaaa aaggatcttc acctagatcc
+     1261 ttttaaatta aaaatgaagt tttaaatcaa tctaaagtat atatgagtaa acttggtctg
+     1321 acagttacca atgcttaatc agtgaggcac ctatctcagc gatctgtcta tttcgttcat
+     1381 ccatagttgc ctggctcccc gtcgtgtaga taactacgat acgggagggc ttaccatctg
+     1441 gccccagtgc tgcaatgata ccgcgagagc cacgctcacc ggctccagat ttatcagcaa
+     1501 taaaccagcc agccggaagg gccgagcgca gaagtggtcc tgcaacttta tccgcctcca
+     1561 tccagtctat taattgttgc cgggaagcta gagtaagtag ttcgccagtt aatagtttgc
+     1621 gcaacgttgt tgccattgct acaggcatcg tggtgtcacg ctcgtcgttt ggtatggctt
+     1681 cattcagctc cggttcccaa cgatcaaggc gagttacatg atcccccatg ttgtgcaaaa
+     1741 aagcggttag ctccttcggt cctccgatcg ttgtcagaag taagttggcc gcagtgttat
+     1801 cactcatggt tatggcagca ctgcataatt ctcttactgt catgccatcc gtaagatgct
+     1861 tttctgtgac tggtgagtac tcaaccaagt cattctgaga atagtgtatg cggcgaccga
+     1921 gttgctcttg cccggcgtca atacgggata ataccgcgcc acatagcaga actttaaaag
+     1981 tgctcatcat tggaaaacgt tcttcggggc gaaaactctc aaggatctta ccgctgttga
+     2041 gatccagttc gatgtaaccc actcgtgcac ccaactgatc ttcagcatct tttactttca
+     2101 ccagcgtttc tgggtgagca aaaacaggaa ggcaaaatgc cgcaaaaaag ggaataaggg
+     2161 cgacacggaa atgttgaata ctcatactct tcctttttca atattattga agcatttatc
+     2221 agggttattg tctcatgagc ggatacatat ttgaatgtat ttagaaaaat aaacaaatag
+     2281 gggttccgcg cacatttccc cgaaaagtgc cacct
+//
