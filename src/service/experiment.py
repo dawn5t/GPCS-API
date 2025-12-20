@@ -34,6 +34,7 @@ class ExperimentRecord(BaseModel):
     name: str
     value: int | float | str
     unit: str
+    sampleID: str
     contextID: int | None
     partIDs: list[int] = []
     environment: list[Measure] = []
@@ -105,6 +106,7 @@ async def viewDetail(request: Request, ID: int) -> ExperimentDetail:
                          for X in result.globalEnvironment]
     records = [ExperimentRecord(ID = X.ID, name = X.name, 
                                 value = X.value, unit = X.unit, 
+                                sampleID = X.sampleID, 
                                 contextID = X.contextID, partIDs = X.partIDs, 
                                 environment = [Measure(name = Y.name, 
                                                        value = Y.value, 
