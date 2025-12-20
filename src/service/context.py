@@ -109,8 +109,10 @@ async def viewDetail(request: Request, ID: int) -> ContextDetail:
 
 @router.post("/delete")
 async def delete(request: Request, data: DeleteOption):
-    config = request.state.context.config()
-    service = ContextFileRegistration(config)
+    context = request.state.context
+    if not context.allowCommand():
+        raise HTTPException(status_code = 401)
+    service = ContextFileRegistration(context.config())
     return [service.remove(ID) for ID in data.itemIDs]
 
 @router.get('/specs/file')
@@ -161,6 +163,8 @@ async def templates(request: Request, fileType: str) -> list[TemplateFile]:
 async def register(request: Request, data: Json[RegistrationOption], 
                    files: list[UploadFile] = []) -> RegistrationResult:
     context = request.state.context
+    if not context.allowCommand():
+        raise HTTPException(status_code = 401)
     service = ContextFileRegistration(context.config())
     
     fileType = data.fileType

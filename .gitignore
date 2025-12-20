@@ -4,6 +4,7 @@ local/*
 !local/default
 local/default/*
 !local/default/README.md
+customized.py
 settings.py
 *.bak
 *.old
