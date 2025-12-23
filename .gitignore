@@ -10,3 +10,4 @@ settings.py
 *.old
 *.pyc
 *.log
+*.pem

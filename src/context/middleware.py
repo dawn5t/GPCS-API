@@ -20,14 +20,12 @@ class BaseContextMiddleware(BaseHTTPMiddleware):
         super().__init__(app)
 
     async def dispatch(self, request: Request, call_next: Callable)->Response:
-        # Extract contextID from query parameters or form data
-        contextID = request.query_params.get('context', '')
-        if contextID == '' and request.method.lower() == 'post':
-            try:
-                body = await request.json()
-                contextID = str(body.get('context', '')).strip()
-            except Exception:
-                pass
+        # Extract contextID from request headers
+        header = request.headers.get('Authorization', '')
+        if header.startswith('Context'):
+            contextID = header[7:].strip()
+        else:
+            contextID = ''
 
         # Use BaseContextManager to manage the context
         with BaseContextManager(contextID) as context:
