@@ -20,7 +20,7 @@ from .pagination import PaginationResult
 from .reference import Reference
 
 
-router = APIRouter(prefix = '/api/part', tags = ['part'])
+router = APIRouter(prefix = '/part', tags = ['part'])
 
 class Part(BaseModel):
     ID: int

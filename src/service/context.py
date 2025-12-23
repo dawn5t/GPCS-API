@@ -19,7 +19,7 @@ from .pagination import PaginationResult
 from .reference import Reference
 
 
-router = APIRouter(prefix = '/api/context', tags = ['context'])
+router = APIRouter(prefix = '/context', tags = ['context'])
 
 class Context(BaseModel):
     ID: int

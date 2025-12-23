@@ -10,7 +10,7 @@ from context.middleware import BaseContextMiddleware
 from service import context, experiment, part
 
 
-app = FastAPI()
+app = FastAPI(root_path = '/api')
 
 app.add_middleware(BaseContextMiddleware)
 
