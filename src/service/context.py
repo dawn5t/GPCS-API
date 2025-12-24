@@ -39,7 +39,7 @@ class ContextDetail(Context):
 
 class ViewResult(BaseModel):
     pagination: PaginationResult
-    contexts: list[Context] = []
+    items: list[Context] = []
 
 class DeleteOption(BaseModel):
     itemIDs: list[int] = []
@@ -81,7 +81,7 @@ async def view(request: Request, pageIndex: int = 1, pageSize: int = 100,
                                   itemCount = result.pagination.itemCount, 
                                   start = result.pagination.start, 
                                   stop = result.pagination.stop)
-    return ViewResult(pagination = pagination, contexts = contexts) 
+    return ViewResult(pagination = pagination, items = contexts) 
 
 def assembleUnit(unit: UnitView) -> Unit:
     return Unit(name = unit.name, type = unit.unitType, 

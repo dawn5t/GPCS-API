@@ -42,7 +42,7 @@ class PartDetail(Part):
 
 class ViewResult(BaseModel):
     pagination: PaginationResult
-    parts: list[Part] = []
+    items: list[Part] = []
 
 class DeleteOption(BaseModel):
     itemIDs: list[int] = []
@@ -86,7 +86,7 @@ async def view(request: Request, pageIndex: int = 1, pageSize: int = 100,
                                   itemCount = result.pagination.itemCount, 
                                   start = result.pagination.start, 
                                   stop = result.pagination.stop)
-    return ViewResult(pagination = pagination, parts = parts)
+    return ViewResult(pagination = pagination, items = parts)
 
 @router.get('/detail/{ID}')
 async def viewDetail(request: Request, ID: int) -> PartDetail:

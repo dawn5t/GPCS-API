@@ -50,7 +50,7 @@ class ExperimentDetail(BaseModel):
 
 class ViewResult(BaseModel):
     pagination: PaginationResult
-    experiments: list[Experiment] = []
+    items: list[Experiment] = []
 
 class DeleteOption(BaseModel):
     itemIDs: list[int] = []
@@ -94,7 +94,7 @@ async def view(request: Request, pageIndex: int = 1, pageSize: int = 100,
                                   itemCount = result.pagination.itemCount, 
                                   start = result.pagination.start, 
                                   stop = result.pagination.stop)
-    return ViewResult(pagination = pagination, experiments = experiments)  
+    return ViewResult(pagination = pagination, items = experiments)  
 
 @router.get('/detail/{ID}')
 async def viewDetail(request: Request, ID: int) -> ExperimentDetail:
