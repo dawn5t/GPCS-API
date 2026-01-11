@@ -29,6 +29,16 @@ class Experiment(BaseModel):
     author: str
     recordCount: int
 
+class ExperimentalOperation(BaseModel):
+    name: str
+    description: str
+
+class ExperimentalMethod(BaseModel):
+    name: str
+    date: str
+    author: str
+    operations: list[ExperimentalOperation] = []
+
 class ExperimentRecord(BaseModel):
     ID: str
     name: str
@@ -45,6 +55,7 @@ class ExperimentDetail(BaseModel):
     date: str
     author: str
     globalEnvironment: list[Measure] = []
+    method: ExperimentalMethod
     records: list[ExperimentRecord] = []
     references: list[Reference] = []
 
@@ -104,6 +115,14 @@ async def viewDetail(request: Request, ID: int) -> ExperimentDetail:
     result = service.viewDetail(ID)
     globalEnvironment = [Measure(name = X.name, value = X.value, unit = X.unit) 
                          for X in result.globalEnvironment]
+    method = ExperimentalMethod(name = result.method.name, 
+                                date = result.method.date, 
+                                author = result.method.author, 
+                                operations = 
+                                [ExperimentalOperation(name = X.name, 
+                                                       description = 
+                                                       X.description) 
+                                 for X in result.method.operations])
     records = [ExperimentRecord(ID = X.ID, name = X.name, 
                                 value = X.value, unit = X.unit, 
                                 sampleID = X.sampleID, 
@@ -119,7 +138,8 @@ async def viewDetail(request: Request, ID: int) -> ExperimentDetail:
     return ExperimentDetail(ID = result.ID, name = result.name, 
                             date = result.date, author = result.author, 
                             globalEnvironment = globalEnvironment, 
-                            records = records, references = references)
+                            method = method, records = records, 
+                            references = references)
 
 @router.post("/delete")
 async def delete(request: Request, data: DeleteOption):
