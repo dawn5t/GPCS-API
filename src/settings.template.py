@@ -15,6 +15,8 @@ sys.path.append(str(BACKEND_DIR))
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
+LOCALE_DIR = BASE_DIR / 'locale'
+
 # Local (static) resources (datasets, species, etc.)
 LOCAL_RESOURCE_ROOT = BASE_DIR / 'local'
 

@@ -14,6 +14,7 @@ from application.query.Pagination import PaginationOption
 from application.query.Part import PartQuery
 from application.registration.Part import PartFileRegistration
 from .filter import FilterParser
+from .localization import Translation
 from .measure import Measure
 from .metadata import MetadataEntry, MetadataSpecification
 from .pagination import PaginationResult
@@ -154,21 +155,23 @@ async def metadataSpecs(request: Request, fileType: str) \
 
 @router.get('/templates/{fileType}')
 async def templates(request: Request, fileType: str) -> list[TemplateFile]:
-    config = request.state.context.config()
-    service = PartFileRegistration(config)
+    context = request.state.context
+    service = PartFileRegistration(context.config())
     defaultSuffixes = service.defaultSuffixes(fileType)
     if len(defaultSuffixes) > 0:
         fileSuffix = defaultSuffixes[0]
     else:
         fileSuffix = ''
     
+    _ = Translation(context.currentLocale()).getTranslator()
     if fileType in ('Genbank', 'Snapgene'):
         return [TemplateFile(fileName = 'Promoter' + fileSuffix, 
-                             description = 'Promoter'), 
+                             description = _('Sequence of a promoter')), 
                 TemplateFile(fileName = 'RBS' + fileSuffix, 
-                             description = 'Ribosome binding site'), 
+                             description = _('Sequence of a ribosome binding '
+                                             'site (RBS)')), 
                 TemplateFile(fileName = 'Terminator' + fileSuffix, 
-                             description = 'Terminator')]
+                             description = _('Sequence of a terminator'))]
     return []
 
 @router.post('/register')

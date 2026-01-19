@@ -11,6 +11,7 @@ import os
 import shutil
 import tempfile
 import settings
+from locale import getdefaultlocale
 from infrastructure.config.Service import BaseServiceConfig
 
 
@@ -18,7 +19,7 @@ class BaseContextManager:
     """
     The base class for context manager classes.
     """
-    def __init__(self, contextID = ''):
+    def __init__(self, contextID: str = '', locale: str = ''):
         """
         Initialize a BaseContextManager object.
 
@@ -27,6 +28,9 @@ class BaseContextManager:
         contextID : str, optional
             The identity of a context. 
             The default is '', i.e. no context.
+        locale : str, optional
+            The locale used for translation. 
+            The default is '', i.e. use the default locale specified by system.
 
         Returns
         -------
@@ -35,6 +39,7 @@ class BaseContextManager:
         self.contextID = contextID
         self.autoTempDirectory = None
         self.temporaryDirectory = ''
+        self.locale = locale
         self.databaseReferenceBaseUrl = ''
         self.defaultPrefix = 'default'
         if contextID == '':
@@ -94,6 +99,8 @@ class BaseContextManager:
                                  self.temporaryResourcePath(), 
                                  subprocessCommandPrefix = 
                                  self.subprocessCommandPrefix(), 
+                                 locale = self.currentLocale(),
+                                 localePath = settings.LOCALE_DIR, 
                                  databaseReferenceBaseUrlMap = 
                                  settings.REFERENCE_DATABASE_BASEURL, 
                                  debugOutput = self.debugging())
@@ -146,6 +153,22 @@ class BaseContextManager:
                 self.autoTempDirectory = tempfile.mkdtemp('GPCS')
             return self.autoTempDirectory
         return self.temporaryDirectory
+    
+    def currentLocale(self) -> str:
+        """
+        Get the current locale.
+
+        Returns
+        -------
+        str
+            A string representing the current locale.
+        """
+        locale = self.locale
+        if len(locale) == 0:
+            locale = getdefaultlocale()[0]
+        if locale is None:
+            locale = 'en'
+        return locale
     
     def subprocessCommandPrefix(self) -> str:
         """
