@@ -13,9 +13,10 @@ from application.query.Context import ContextQuery, UnitView
 from application.query.Filter import QueryFilter
 from application.query.Pagination import PaginationOption
 from application.registration.Context import ContextFileRegistration
+from .file import FileSpecification, TemplateFile, getFileSpecs
 from .filter import FilterParser
 from .localization import Translation
-from .metadata import MetadataEntry, MetadataSpecification
+from .metadata import MetadataEntry, MetadataSpecification, getMetadataSpecs
 from .pagination import PaginationResult
 from .reference import Reference
 
@@ -44,17 +45,6 @@ class ViewResult(BaseModel):
 
 class DeleteOption(BaseModel):
     itemIDs: list[int] = []
-
-class FileFormat(BaseModel):
-    name: str
-    defaultSuffixes: list[str]
-
-class ContextFileSpecification(BaseModel):
-    fileFormats: list[FileFormat]
-
-class TemplateFile(BaseModel):
-    fileName: str
-    description: str
 
 class RegistrationOption(BaseModel):
     fileType: str
@@ -117,29 +107,17 @@ async def delete(request: Request, data: DeleteOption):
     return [service.remove(ID) for ID in data.itemIDs]
 
 @router.get('/specs/file')
-async def fileSpecs(request: Request) -> ContextFileSpecification:
+async def fileSpecs(request: Request) -> FileSpecification:
     config = request.state.context.config()
     service = ContextFileRegistration(config)
-    fileFormats = service.availableFormat()
-    suffixes = [service.defaultSuffixes(X) for X in fileFormats]
-    return ContextFileSpecification(fileFormats = 
-                                    [FileFormat(name = X, defaultSuffixes = Y)
-                                     for X, Y in zip(fileFormats, suffixes)])
+    return getFileSpecs(service)
 
 @router.get('/specs/metadata/{fileType}')
 async def metadataSpecs(request: Request, fileType: str) \
                        -> list[MetadataSpecification]:
     config = request.state.context.config()
     service = ContextFileRegistration(config)
-    
-    specifications = []
-    for entry in service.metadata(fileType):
-        spec = MetadataSpecification(ID = entry.ID, name = entry.genericName, 
-                                     type = entry.valueType.__name__, 
-                                     mandatory = entry.mandatory, 
-                                     default = entry.defaultValue)
-        specifications.append(spec)        
-    return specifications
+    return getMetadataSpecs(service, fileType)
 
 @router.get('/templates/{fileType}')
 async def templates(request: Request, fileType: str) -> list[TemplateFile]:

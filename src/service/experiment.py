@@ -13,10 +13,11 @@ from application.query.Experiment import ExperimentQuery
 from application.query.Filter import QueryFilter
 from application.query.Pagination import PaginationOption
 from application.registration.Experiment import ExperimentFileRegistration
+from .file import FileSpecification, TemplateFile, getFileSpecs
 from .filter import FilterParser
 from .localization import Translation
 from .measure import Measure
-from .metadata import MetadataEntry, MetadataSpecification
+from .metadata import MetadataEntry, MetadataSpecification, getMetadataSpecs
 from .pagination import PaginationResult
 from .reference import Reference
 
@@ -29,16 +30,6 @@ class Experiment(BaseModel):
     date: str
     author: str
     recordCount: int
-
-class ExperimentalOperation(BaseModel):
-    name: str
-    description: str
-
-class ExperimentalMethod(BaseModel):
-    name: str
-    date: str
-    author: str
-    operations: list[ExperimentalOperation] = []
 
 class ExperimentRecord(BaseModel):
     ID: str
@@ -56,7 +47,7 @@ class ExperimentDetail(BaseModel):
     date: str
     author: str
     globalEnvironment: list[Measure] = []
-    method: ExperimentalMethod
+    methodID: int | None
     records: list[ExperimentRecord] = []
     references: list[Reference] = []
 
@@ -66,17 +57,6 @@ class ViewResult(BaseModel):
 
 class DeleteOption(BaseModel):
     itemIDs: list[int] = []
-
-class FileFormat(BaseModel):
-    name: str
-    defaultSuffixes: list[str]
-
-class ExperimentFileSpecification(BaseModel):
-    fileFormats: list[FileFormat]
-
-class TemplateFile(BaseModel):
-    fileName: str
-    description: str
 
 class RegistrationOption(BaseModel):
     fileType: str
@@ -116,14 +96,6 @@ async def viewDetail(request: Request, ID: int) -> ExperimentDetail:
     result = service.viewDetail(ID)
     globalEnvironment = [Measure(name = X.name, value = X.value, unit = X.unit) 
                          for X in result.globalEnvironment]
-    method = ExperimentalMethod(name = result.method.name, 
-                                date = result.method.date, 
-                                author = result.method.author, 
-                                operations = 
-                                [ExperimentalOperation(name = X.name, 
-                                                       description = 
-                                                       X.description) 
-                                 for X in result.method.operations])
     records = [ExperimentRecord(ID = X.ID, name = X.name, 
                                 value = X.value, unit = X.unit, 
                                 sampleID = X.sampleID, 
@@ -139,7 +111,7 @@ async def viewDetail(request: Request, ID: int) -> ExperimentDetail:
     return ExperimentDetail(ID = result.ID, name = result.name, 
                             date = result.date, author = result.author, 
                             globalEnvironment = globalEnvironment, 
-                            method = method, records = records, 
+                            methodID = result.methodID, records = records, 
                             references = references)
 
 @router.post("/delete")
@@ -151,29 +123,17 @@ async def delete(request: Request, data: DeleteOption):
     return [service.remove(ID) for ID in data.itemIDs]
 
 @router.get('/specs/file')
-async def fileSpecs(request: Request) -> ExperimentFileSpecification:
+async def fileSpecs(request: Request) -> FileSpecification:
     config = request.state.context.config()
     service = ExperimentFileRegistration(config)
-    fileFormats = service.availableFormat()
-    suffixes = [service.defaultSuffixes(X) for X in fileFormats]
-    return ExperimentFileSpecification(
-                fileFormats = [FileFormat(name = X, defaultSuffixes = Y)
-                               for X, Y in zip(fileFormats, suffixes)])
+    return getFileSpecs(service)
 
 @router.get('/specs/metadata/{fileType}')
 async def metadataSpecs(request: Request, fileType: str) \
                        -> list[MetadataSpecification]:
     config = request.state.context.config()
     service = ExperimentFileRegistration(config)
-    
-    specifications = []
-    for entry in service.metadata(fileType):
-        spec = MetadataSpecification(ID = entry.ID, name = entry.genericName, 
-                                     type = entry.valueType.__name__, 
-                                     mandatory = entry.mandatory, 
-                                     default = entry.defaultValue)
-        specifications.append(spec)        
-    return specifications
+    return getMetadataSpecs(service, fileType)
 
 @router.get('/templates/{fileType}')
 async def templates(request: Request, fileType: str) -> list[TemplateFile]:
