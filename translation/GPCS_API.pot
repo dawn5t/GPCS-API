@@ -1,0 +1,45 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR ORGANIZATION
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: PACKAGE VERSION\n"
+"POT-Creation-Date: 2026-01-19 17:09+0800\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: pygettext.py 1.5\n"
+
+
+#: ./context.py:158
+msgid "Sequence of a replication unit"
+msgstr ""
+
+#: ./context.py:161
+msgid "Sequence of a transcription unit"
+msgstr ""
+
+#: ./context.py:164
+msgid "Sequence of a translation unit"
+msgstr ""
+
+#: ./experiment.py:192
+msgid "Measurement of optical density and fluorescent intensity"
+msgstr ""
+
+#: ./part.py:169
+msgid "Sequence of a promoter"
+msgstr ""
+
+#: ./part.py:171
+msgid "Sequence of a ribosome binding site (RBS) "
+msgstr ""
+
+#: ./part.py:174
+msgid "Sequence of a terminator"
+msgstr ""
+
