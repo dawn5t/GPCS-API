@@ -11,6 +11,7 @@ from application.registration.File import FileRegistration
 
 class FileFormat(BaseModel):
     name: str
+    multipleFiles: bool
     defaultSuffixes: list[str]
 
 class FileSpecification(BaseModel):
@@ -20,9 +21,21 @@ class TemplateFile(BaseModel):
     fileName: str
     description: str
 
-def getFileSpecs(service: FileRegistration):
-    fileFormats = service.availableFormat()
-    suffixes = [service.defaultSuffixes(X) for X in fileFormats]
+def getFileFormat(service: FileRegistration, formatName: str) -> FileFormat:
+    suffixes = service.defaultSuffixes(formatName)
+    multipleFiles = service.repeatedFileSuffix in suffixes
+    return FileFormat(name = formatName, multipleFiles = multipleFiles, 
+                      defaultSuffixes = [X for X in suffixes 
+                                         if X != service.repeatedFileSuffix])
+
+def getFileSpecs(service: FileRegistration) -> FileSpecification:
+    formatNames = service.availableFormat()
+    suffixList = [service.defaultSuffixes(X) for X in formatNames]
+    multipleFiles = [service.repeatedFileSuffix in X for X in suffixList]
     return FileSpecification(fileFormats = 
-                             [FileFormat(name = X, defaultSuffixes = Y)
-                              for X, Y in zip(fileFormats, suffixes)])
+                             [FileFormat(name = X, multipleFiles = Y, 
+                                         defaultSuffixes = 
+                                         [z for z in Z 
+                                          if z != service.repeatedFileSuffix]) 
+                              for X, Y, Z in 
+                                  zip(formatNames, multipleFiles, suffixList)])

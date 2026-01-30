@@ -13,7 +13,7 @@ from application.query.Context import ContextQuery, UnitView
 from application.query.Filter import QueryFilter
 from application.query.Pagination import PaginationOption
 from application.registration.Context import ContextFileRegistration
-from .file import FileSpecification, TemplateFile, getFileSpecs
+from .file import FileSpecification, TemplateFile, getFileFormat, getFileSpecs
 from .filter import FilterParser
 from .localization import Translation
 from .metadata import MetadataEntry, MetadataSpecification, getMetadataSpecs
@@ -123,9 +123,9 @@ async def metadataSpecs(request: Request, fileType: str) \
 async def templates(request: Request, fileType: str) -> list[TemplateFile]:
     context = request.state.context
     service = ContextFileRegistration(context.config())
-    defaultSuffixes = service.defaultSuffixes(fileType)
-    if len(defaultSuffixes) > 0:
-        fileSuffix = defaultSuffixes[0]
+    fileFormat = getFileFormat(service, fileType)
+    if len(fileFormat.defaultSuffixes) > 0:
+        fileSuffix = fileFormat.defaultSuffixes[0]
     else:
         fileSuffix = ''
     
@@ -154,8 +154,11 @@ async def register(request: Request, data: Json[RegistrationOption],
     if fileType not in service.availableFormat():
         raise HTTPException(status_code = 400, detail = 'Invalid file type!')
     
-    
-    fileSuffixList = service.defaultSuffixes(fileType)
+    fileFormat = getFileFormat(service, fileType)
+    fileSuffixList = fileFormat.defaultSuffixes
+    if fileFormat.multipleFiles:
+        fileSuffixList += [fileFormat.defaultSuffixes[-1]] * \
+                          (len(files) - len(fileSuffixList))
     if len(files) != len(fileSuffixList):
         raise HTTPException(status_code = 400, detail = 'Invalid file number!')
     for file in files:
@@ -201,13 +204,14 @@ async def register(request: Request, data: Json[RegistrationOption],
             return RegistrationResult(message = 'An error occurs during '
                                                 'file processing!')
     
-    result = service.registerFiles(fileType, tempFilenameList, metadata)
+    result = service.registerFileCombination(fileType, tempFilenameList, 
+                                             metadata)
     
-    if not result.successful or len(result.IDs) == 0:
+    if not result.successful:
         return RegistrationResult(message = 
                                   'An error occurred during registration: {}'.\
                                   format(result.message), 
                                   contextID = 0)
     else:
         return RegistrationResult(message = 'Context successfully registered', 
-                                  contextID = result.IDs[0])
+                                  contextID = result.ID)
