@@ -48,7 +48,7 @@ class MethodRegistrationOption(BaseModel):
     operations: list[OperatingStep] = []
 
 class RegistrationResult(BaseModel):
-    message: str
+    message: str = ''
     methodID: int
 
 @router.get('/view')
@@ -138,10 +138,6 @@ async def register(request: Request,
                                    [X.description for X in data.operations])
     
     if not result.successful:
-        return RegistrationResult(message = 
-                                  'An error occurred during registration: {}'.\
-                                  format(result.message), 
-                                  methodID = 0)
+        return RegistrationResult(message = result.message, methodID = 0)
     else:
-        return RegistrationResult(message = 'Method successfully registered', 
-                                  methodID = result.ID)
+        return RegistrationResult(methodID = result.ID)

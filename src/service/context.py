@@ -51,7 +51,7 @@ class RegistrationOption(BaseModel):
     metadata: list[MetadataEntry]
 
 class RegistrationResult(BaseModel):
-    message: str
+    message: str = ''
     contextID: int
 
 @router.get('/view')
@@ -188,6 +188,8 @@ async def register(request: Request, data: Json[RegistrationOption],
         
         metadata[metadataEntry.ID] = value
     
+    _ = Translation(context.currentLocale()).getTranslator()
+    
     tempFilenameList = []
     for file, suffix in zip(files, fileSuffixList):
         # Dump uploaded files into temporary files
@@ -201,17 +203,14 @@ async def register(request: Request, data: Json[RegistrationOption],
             # Dumping failed; clear all temporary files
             for tempFilename in tempFilenameList:
                 os.remove(tempFilename)
-            return RegistrationResult(message = 'An error occurs during '
-                                                'file processing!')
+            return RegistrationResult(message = 
+                                      _('An error occurs when processing '
+                                        'the uploaded files'))
     
     result = service.registerFileCombination(fileType, tempFilenameList, 
                                              metadata)
     
     if not result.successful:
-        return RegistrationResult(message = 
-                                  'An error occurred during registration: {}'.\
-                                  format(result.message), 
-                                  contextID = 0)
+        return RegistrationResult(message = result.message, contextID = 0)
     else:
-        return RegistrationResult(message = 'Context successfully registered', 
-                                  contextID = result.ID)
+        return RegistrationResult(contextID = result.ID)
