@@ -5,15 +5,20 @@ Created on Mon Jan 26 11:32:37 2026
 @author: Tz Wang <wangtianze23@mails.ucas.ac.cn>
 """
 
-from fastapi import APIRouter, Request, HTTPException
-from pydantic import BaseModel
+from fastapi import APIRouter, Request, HTTPException, UploadFile
+from pydantic import BaseModel, Json
 from application.query.Method import MethodQuery
 from application.query.Filter import QueryFilter
 from application.query.Pagination import PaginationOption
-from application.registration.Method import MethodRegistration
-from .file import FileSpecification
+from application.registration.Method import \
+    MethodRegistration, MethodFileRegistration
+from .file import \
+    FileFormat, FileSpecification, TemplateFile, \
+    getFileFormat, getFileSpecs, parseUploadedFiles, removeTempFiles
 from .filter import FilterParser
-from .metadata import MetadataEntry, MetadataSpecification, getMetadataSpecs
+from .localization import Translation
+from .metadata import \
+    MetadataEntry, MetadataSpecification, getMetadataSpecs, parseMetadata
 from .pagination import PaginationResult
 
 
@@ -44,6 +49,7 @@ class DeleteOption(BaseModel):
     itemIDs: list[int] = []
 
 class MethodRegistrationOption(BaseModel):
+    fileType: str
     metadata: list[MetadataEntry]
     operations: list[OperatingStep] = []
 
@@ -93,49 +99,76 @@ async def delete(request: Request, data: DeleteOption):
 
 @router.get('/specs/file')
 async def fileSpecs(request: Request) -> FileSpecification:
-    return FileSpecification(fileFormats = [None])
-
-@router.get('/specs/metadata/')
-async def metadataSpecs(request: Request) -> list[MetadataSpecification]:
     config = request.state.context.config()
-    service = MethodRegistration(config)
-    return getMetadataSpecs(service, '')
+    service = MethodFileRegistration(config)
+    specifications = getFileSpecs(service)
+    specifications.fileFormats.append(FileFormat(name = 'INPUT',
+                                                 multipleFiles = False, 
+                                                 defaultSuffixes = []))
+    return specifications
+
+@router.get('/specs/metadata/{fileType}')
+async def metadataSpecs(request: Request, fileType: str) \
+                       -> list[MetadataSpecification]:
+    config = request.state.context.config()
+    if fileType == 'INPUT':
+        return getMetadataSpecs(MethodRegistration(config), '')
+    return getMetadataSpecs(MethodFileRegistration(config), fileType)
+
+@router.get('/templates/{fileType}')
+async def templates(request: Request, fileType: str) -> list[TemplateFile]:
+    if fileType == 'INPUT':
+        return []
+    
+    context = request.state.context
+    service = MethodFileRegistration(context.config())
+    fileFormat = getFileFormat(service, fileType)
+    if len(fileFormat.defaultSuffixes) > 0:
+        fileSuffix = fileFormat.defaultSuffixes[0]
+    else:
+        fileSuffix = ''
+    
+    _ = Translation(context.currentLocale()).getTranslator()
+    if fileType == 'Markdown':
+        return [TemplateFile(fileName = 'Reporter-Ecoli' + fileSuffix, 
+                             description = 
+                             _('Measurement of the expression level of '
+                               'a reporter gene expression in E. coli'))]
+    return []
 
 @router.post('/register')
-async def register(request: Request, 
-                   data: MethodRegistrationOption) -> RegistrationResult:
+async def register(request: Request, data: Json[MethodRegistrationOption], 
+                   files: list[UploadFile] = []) -> RegistrationResult:
     context = request.state.context
     if not context.allowCommand():
         raise HTTPException(status_code = 401)
-    service = MethodRegistration(context.config())
     
-    metadata = {}
-    for metadataEntry in service.metadata():
-        value = next(iter(X.value for X in data.metadata 
-                          if X.ID == metadataEntry.ID), None)
-        if value is None:
-            if metadataEntry.mandatory:
-                raise HTTPException(status_code = 400, 
-                                    detail = 'Missing meta-data "{}"!'.\
-                                             format(metadataEntry.genericName))
-            value = metadataEntry.defaultValue
-        else:
-            if metadataEntry.valueType == list and type(value) == str:
-                value = [X.strip() for X in value.split('\n')]
-            else:
-                try:
-                    value = metadataEntry.valueType(value)
-                except (TypeError, ValueError):
-                    value = metadataEntry.defaultValue
-        
-        metadata[metadataEntry.ID] = value
+    fileType = data.fileType
+    if fileType == 'INPUT':
+        service = MethodRegistration(context.config())
+    else:
+        service = MethodFileRegistration(context.config())
     
-    result = \
-        service.registerOperations(metadata, 
-                                   stepNames = 
-                                   [X.name for X in data.operations], 
-                                   stepDescriptions = 
-                                   [X.description for X in data.operations])
+    metadata = parseMetadata(service, data.fileType, data.metadata)
+    
+    if fileType == 'INPUT':
+        result = \
+            service.registerOperations(metadata, 
+                                       stepNames = 
+                                       [X.name for X in data.operations], 
+                                       stepDescriptions = 
+                                       [X.description 
+                                        for X in data.operations])
+    else:
+        tempFilenameList = await parseUploadedFiles(service, fileType, files)
+        if len(tempFilenameList) != len(files):
+            _ = Translation(context.currentLocale()).getTranslator()
+            return RegistrationResult(message = 
+                                      _('An error occurs when processing '
+                                        'the uploaded files'))
+        result = service.registerFileCombination(fileType, tempFilenameList, 
+                                                 metadata)
+        removeTempFiles(tempFilenameList)
     
     if not result.successful:
         return RegistrationResult(message = result.message, methodID = 0)
