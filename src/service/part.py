@@ -35,7 +35,7 @@ class PartProperty(BaseModel):
     measure: Measure
     environment: list[Measure] = []
     referenceID: int | None = None
-    methodID: int | None = None
+    calibrationID: int | None = None
 
 class PartDetail(Part):
     properties: dict[str, list[PartProperty]] = {}
@@ -98,7 +98,7 @@ async def viewDetail(request: Request, ID: int) -> PartDetail:
                                                        unit = Y.unit) 
                                                for Y in X.environment], 
                                 referenceID = X.referenceID, 
-                                methodID = X.methodID) 
+                                calibrationID = X.calibrationID) 
                    for X in result.properties] 
                   for name in uniquePropertyNames}
     return PartDetail(ID = result.ID, functionality = result.functionality, 
