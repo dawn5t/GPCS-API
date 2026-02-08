@@ -14,7 +14,7 @@ from application.registration.Method import \
     MethodRegistration, MethodFileRegistration
 from .file import \
     FileFormat, FileSpecification, TemplateFile, \
-    getFileFormat, getFileSpecs, parseUploadedFiles, removeTempFiles
+    getFileSpecs, getFileTemplates, parseUploadedFiles, removeTempFiles
 from .filter import FilterParser
 from .localization import Translation
 from .metadata import \
@@ -112,8 +112,10 @@ async def metadataSpecs(request: Request, fileType: str) \
                        -> list[MetadataSpecification]:
     config = request.state.context.config()
     if fileType == 'INPUT':
-        return getMetadataSpecs(MethodRegistration(config), '')
-    return getMetadataSpecs(MethodFileRegistration(config), fileType)
+        service = MethodRegistration(config)
+    else:
+        service = MethodFileRegistration(config)
+    return getMetadataSpecs(service, fileType)
 
 @router.get('/templates/{fileType}')
 async def templates(request: Request, fileType: str) -> list[TemplateFile]:
@@ -122,19 +124,7 @@ async def templates(request: Request, fileType: str) -> list[TemplateFile]:
     
     context = request.state.context
     service = MethodFileRegistration(context.config())
-    fileFormat = getFileFormat(service, fileType)
-    if len(fileFormat.defaultSuffixes) > 0:
-        fileSuffix = fileFormat.defaultSuffixes[0]
-    else:
-        fileSuffix = ''
-    
-    _ = Translation(context.currentLocale()).getTranslator()
-    if fileType == 'Markdown':
-        return [TemplateFile(fileName = 'Reporter-Ecoli' + fileSuffix, 
-                             description = 
-                             _('Measurement of the expression level of '
-                               'a reporter gene expression in E. coli'))]
-    return []
+    return getFileTemplates(service, fileType)
 
 @router.post('/register')
 async def register(request: Request, data: Json[MethodRegistrationOption], 

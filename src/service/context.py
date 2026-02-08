@@ -13,7 +13,7 @@ from application.query.Pagination import PaginationOption
 from application.registration.Context import ContextFileRegistration
 from .file import \
     FileSpecification, TemplateFile, \
-    getFileFormat, getFileSpecs, parseUploadedFiles, removeTempFiles
+    getFileSpecs, getFileTemplates, parseUploadedFiles, removeTempFiles
 from .filter import FilterParser
 from .localization import Translation
 from .metadata import \
@@ -124,24 +124,7 @@ async def metadataSpecs(request: Request, fileType: str) \
 async def templates(request: Request, fileType: str) -> list[TemplateFile]:
     context = request.state.context
     service = ContextFileRegistration(context.config())
-    fileFormat = getFileFormat(service, fileType)
-    if len(fileFormat.defaultSuffixes) > 0:
-        fileSuffix = fileFormat.defaultSuffixes[0]
-    else:
-        fileSuffix = ''
-    
-    _ = Translation(context.currentLocale()).getTranslator()
-    if fileType in ('Genbank', 'Snapgene'):
-        return [TemplateFile(fileName = 'Replication' + fileSuffix, 
-                             description = 
-                             _('Sequence of a replication unit')), 
-                TemplateFile(fileName = 'Transcription' + fileSuffix, 
-                             description =
-                             _('Sequence of a transcription unit')), 
-                TemplateFile(fileName = 'Translation' + fileSuffix, 
-                             description =
-                             _('Sequence of a translation unit'))]
-    return []
+    return getFileTemplates(service, fileType)
 
 @router.post('/register')
 async def register(request: Request, data: Json[RegistrationOption], 

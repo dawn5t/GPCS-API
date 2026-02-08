@@ -13,7 +13,7 @@ from application.query.Part import PartQuery
 from application.registration.Part import PartFileRegistration
 from .file import \
     FileSpecification, TemplateFile, \
-    getFileFormat, getFileSpecs, parseUploadedFiles, removeTempFiles
+    getFileSpecs, getFileTemplates, parseUploadedFiles, removeTempFiles
 from .filter import FilterParser
 from .localization import Translation
 from .measure import Measure
@@ -138,22 +138,7 @@ async def metadataSpecs(request: Request, fileType: str) \
 async def templates(request: Request, fileType: str) -> list[TemplateFile]:
     context = request.state.context
     service = PartFileRegistration(context.config())
-    fileFormat = getFileFormat(service, fileType)
-    if len(fileFormat.defaultSuffixes) > 0:
-        fileSuffix = fileFormat.defaultSuffixes[0]
-    else:
-        fileSuffix = ''
-    
-    _ = Translation(context.currentLocale()).getTranslator()
-    if fileType in ('Genbank', 'Snapgene'):
-        return [TemplateFile(fileName = 'Promoter' + fileSuffix, 
-                             description = _('Sequence of a promoter')), 
-                TemplateFile(fileName = 'RBS' + fileSuffix, 
-                             description = _('Sequence of a ribosome binding '
-                                             'site (RBS)')), 
-                TemplateFile(fileName = 'Terminator' + fileSuffix, 
-                             description = _('Sequence of a terminator'))]
-    return []
+    return getFileTemplates(service, fileType)
 
 @router.post('/register')
 async def register(request: Request, data: Json[RegistrationOption], 

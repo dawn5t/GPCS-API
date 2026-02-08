@@ -14,41 +14,45 @@ from application.registration.File import FileRegistration
 
 class FileFormat(BaseModel):
     name: str
-    multipleFiles: bool
-    defaultSuffixes: list[str]
+    multipleFiles: bool = False
+    defaultSuffixes: list[str] = []
 
 class FileSpecification(BaseModel):
-    fileFormats: list[FileFormat | None]
+    fileFormats: list[FileFormat | None] = []
 
 class TemplateFile(BaseModel):
     fileName: str
     description: str
 
-def getFileFormat(service: FileRegistration, formatName: str) -> FileFormat:
-    suffixes = service.defaultSuffixes(formatName)
-    multipleFiles = service.repeatedFileSuffix in suffixes
-    return FileFormat(name = formatName, multipleFiles = multipleFiles, 
-                      defaultSuffixes = [X for X in suffixes 
-                                         if X != service.repeatedFileSuffix])
+def getFileFormat(service: FileRegistration, 
+                  fileType: str) -> FileFormat | None:
+    templates = service.fileTemplates(fileType)
+    if len(templates) == 0:
+        return None
+    template = templates[0]
+    return FileFormat(name = fileType, 
+                      multipleFiles = template.multipleFiles, 
+                      defaultSuffixes = [X.suffix for X in template.files])
 
 def getFileSpecs(service: FileRegistration) -> FileSpecification:
-    formatNames = service.availableFormat()
-    suffixList = [service.defaultSuffixes(X) for X in formatNames]
-    multipleFiles = [service.repeatedFileSuffix in X for X in suffixList]
+    fileTypes = service.availableFormat()
+    fileFormats = [getFileFormat(service, X) for X in fileTypes]
     return FileSpecification(fileFormats = 
-                             [FileFormat(name = X, multipleFiles = Y, 
-                                         defaultSuffixes = 
-                                         [z for z in Z 
-                                          if z != service.repeatedFileSuffix]) 
-                              for X, Y, Z in 
-                                  zip(formatNames, multipleFiles, suffixList)])
+                             [X for X in fileFormats if X is not None])
+
+def getFileTemplates(service: FileRegistration, 
+                     fileType: str) -> list[TemplateFile]:
+    templates = service.fileTemplates(fileType)
+    return [TemplateFile(fileName = X.files[0].name + X.files[0].suffix, 
+                         description = X.files[0].description) 
+            for X in templates if len(X.files) > 0]
 
 async def parseUploadedFiles(service: FileRegistration, fileType: str, 
                              files: list[UploadFile]) -> list[str]:
-    if fileType not in service.availableFormat():
+    fileFormat = getFileFormat(service, fileType)
+    if fileFormat is None:
         raise HTTPException(status_code = 400, detail = 'Invalid file type!')
     
-    fileFormat = getFileFormat(service, fileType)
     fileSuffixList = fileFormat.defaultSuffixes
     if fileFormat.multipleFiles:
         fileSuffixList += [fileFormat.defaultSuffixes[-1]] * \

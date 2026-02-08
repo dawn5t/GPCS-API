@@ -13,7 +13,7 @@ from application.query.Pagination import PaginationOption
 from application.registration.Experiment import ExperimentFileRegistration
 from .file import \
     FileSpecification, TemplateFile, \
-    getFileFormat, getFileSpecs, parseUploadedFiles, removeTempFiles
+    getFileSpecs, getFileTemplates, parseUploadedFiles, removeTempFiles
 from .filter import FilterParser
 from .localization import Translation
 from .measure import Measure
@@ -140,19 +140,7 @@ async def metadataSpecs(request: Request, fileType: str) \
 async def templates(request: Request, fileType: str) -> list[TemplateFile]:
     context = request.state.context
     service = ExperimentFileRegistration(context.config())
-    fileFormat = getFileFormat(service, fileType)
-    if len(fileFormat.defaultSuffixes) > 0:
-        fileSuffix = fileFormat.defaultSuffixes[0]
-    else:
-        fileSuffix = ''
-    
-    _ = Translation(context.currentLocale()).getTranslator()
-    if fileType in ('CSV', 'XTSV'):
-        return [TemplateFile(fileName = 'OD+FLUO' + fileSuffix, 
-                             description = 
-                             _('Measurement of optical density and '
-                               'fluorescent intensity'))]
-    return []
+    return getFileTemplates(service, fileType)
 
 @router.post('/register')
 async def register(request: Request, data: Json[RegistrationOption], 
