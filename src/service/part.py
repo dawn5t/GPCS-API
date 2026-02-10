@@ -99,7 +99,7 @@ async def viewDetail(request: Request, ID: int) -> PartDetail:
                                                for Y in X.environment], 
                                 referenceID = X.referenceID, 
                                 calibrationID = X.calibrationID) 
-                   for X in result.properties] 
+                   for X in result.properties if X.name == name] 
                   for name in uniquePropertyNames}
     return PartDetail(ID = result.ID, functionality = result.functionality, 
                       name = result.name, sequence = result.sequence.sequence, 
