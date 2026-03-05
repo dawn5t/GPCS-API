@@ -20,7 +20,7 @@ from .measure import Measure
 from .metadata import \
     MetadataEntry, MetadataSpecification, getMetadataSpecs, parseMetadata
 from .pagination import PaginationResult
-from .reference import Reference
+from .reference import Reference, getQueryReference
 
 
 router = APIRouter(prefix = '/part', tags = ['part'])
@@ -101,17 +101,13 @@ async def viewDetail(request: Request, ID: int) -> PartDetail:
                                 calibrationID = X.calibrationID) 
                    for X in result.properties if X.name == name] 
                   for name in uniquePropertyNames}
+    references = [getQueryReference(X) for X in result.references]
     return PartDetail(ID = result.ID, functionality = result.functionality, 
                       name = result.name, sequence = result.sequence.sequence, 
                       startSite = result.sequence.start, 
                       insertStart = result.sequence.insertStart, 
                       insertStop = result.sequence.insertStop, 
-                      properties = properties, 
-                      references = [Reference(type = X.referenceType, 
-                                              ID = X.ID, 
-                                              namespace = X.namespace, 
-                                              link = X.link) 
-                                    for X in result.references])
+                      properties = properties, references = references)
 
 @router.post("/delete")
 async def delete(request: Request, data: DeleteOption):

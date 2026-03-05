@@ -19,7 +19,7 @@ from .localization import Translation
 from .metadata import \
     MetadataEntry, MetadataSpecification, getMetadataSpecs, parseMetadata
 from .pagination import PaginationResult
-from .reference import Reference
+from .reference import Reference, getQueryReference
 
 
 router = APIRouter(prefix = '/context', tags = ['context'])
@@ -78,10 +78,7 @@ async def view(request: Request, pageIndex: int = 1, pageSize: int = 100,
 def assembleUnit(unit: UnitView) -> Unit:
     return Unit(name = unit.name, type = unit.unitType, 
                 subunits = [assembleUnit(X) for X in unit.subunits], 
-                references = [Reference(type = X.referenceType, 
-                                        ID = X.ID, namespace = X.namespace, 
-                                        link = X.link) 
-                              for X in unit.references])
+                references = [getQueryReference(X) for X in unit.references])
 
 @router.get('/detail/{ID}')
 async def viewDetail(request: Request, ID: int) -> ContextDetail:
@@ -93,10 +90,7 @@ async def viewDetail(request: Request, ID: int) -> ContextDetail:
                          type = result.contextType, host = result.host, 
                          unit = None if result.unit is None 
                                 else assembleUnit(result.unit), 
-                         references = [Reference(type = X.referenceType, 
-                                                 ID = X.ID, 
-                                                 namespace = X.namespace, 
-                                                 link = X.link) 
+                         references = [getQueryReference(X) 
                                        for X in result.references])
 
 @router.post("/delete")

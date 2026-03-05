@@ -20,6 +20,7 @@ from .localization import Translation
 from .metadata import \
     MetadataEntry, MetadataSpecification, getMetadataSpecs, parseMetadata
 from .pagination import PaginationResult
+from .reference import Reference, getQueryReference
 
 
 router = APIRouter(prefix = '/method', tags = ['method'])
@@ -40,6 +41,7 @@ class MethodDetail(BaseModel):
     date: str
     author: str
     operations: list[OperatingStep] = []
+    references: list[Reference] = []
 
 class ViewResult(BaseModel):
     pagination: PaginationResult
@@ -85,9 +87,10 @@ async def viewDetail(request: Request, ID: int) -> MethodDetail:
     result = service.viewDetail(ID)
     operations = [OperatingStep(name = X.name, description = X.description) 
                   for X in result.operations]
+    references = [getQueryReference(X) for X in result.references]
     return MethodDetail(ID = result.ID, name = result.name, 
                         date = result.date, author = result.author, 
-                        operations = operations)
+                        operations = operations, references = references)
 
 @router.post("/delete")
 async def delete(request: Request, data: DeleteOption):

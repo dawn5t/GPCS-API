@@ -20,7 +20,7 @@ from .measure import Measure
 from .metadata import \
     MetadataEntry, MetadataSpecification, getMetadataSpecs, parseMetadata
 from .pagination import PaginationResult
-from .reference import Reference
+from .reference import Reference, getQueryReference
 
 
 router = APIRouter(prefix = '/experiment', tags = ['experiment'])
@@ -106,9 +106,7 @@ async def viewDetail(request: Request, ID: int) -> ExperimentDetail:
                                                        unit = Y.unit) 
                                                for Y in X.environment]) 
                for X in result.records]
-    references = [Reference(type = X.referenceType, ID = X.ID, 
-                            namespace = X.namespace, link = X.link) 
-                  for X in result.references]
+    references = [getQueryReference(X) for X in result.references]
     return ExperimentDetail(ID = result.ID, name = result.name, 
                             date = result.date, author = result.author, 
                             globalEnvironment = globalEnvironment, 
