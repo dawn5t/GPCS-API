@@ -12,15 +12,18 @@ from application.query.Filter import QueryFilter
 from application.query.Pagination import PaginationOption
 from application.registration.Method import \
     MethodRegistration, MethodFileRegistration
+from application.command.Method import \
+    MethodCommand, OperatingStep as OperatingStepModel
 from .file import \
     FileFormat, FileSpecification, TemplateFile, \
     getFileSpecs, getFileTemplates, parseUploadedFiles, removeTempFiles
 from .filter import FilterParser
 from .localization import Translation
 from .metadata import \
-    MetadataEntry, MetadataSpecification, getMetadataSpecs, parseMetadata
+    MetadataEntry, MetadataSpecification, getRegistrationMetadataSpecs, \
+    getUpdatingMetadataSpecs, parseMetadata
 from .pagination import PaginationResult
-from .reference import Reference, getQueryReference
+from .reference import Reference, getQueryReference, getUpdatingReference
 
 
 router = APIRouter(prefix = '/method', tags = ['method'])
@@ -58,6 +61,12 @@ class MethodRegistrationOption(BaseModel):
 class RegistrationResult(BaseModel):
     message: str = ''
     methodID: int
+
+class UpdateOption(BaseModel):
+    ID: int
+    metadata: list[MetadataEntry]
+    operations: list[OperatingStep] = []
+    references: list[Reference] = []
 
 @router.get('/view')
 async def view(request: Request, pageIndex: int = 1, pageSize: int = 100, 
@@ -97,7 +106,7 @@ async def delete(request: Request, data: DeleteOption):
     context = request.state.context
     if not context.allowCommand():
         raise HTTPException(status_code = 401)
-    service = MethodRegistration(context.config())
+    service = MethodCommand(context.config())
     return [service.remove(ID) for ID in data.itemIDs]
 
 @router.get('/specs/file')
@@ -118,7 +127,7 @@ async def metadataSpecs(request: Request, fileType: str) \
         service = MethodRegistration(config)
     else:
         service = MethodFileRegistration(config)
-    return getMetadataSpecs(service, fileType)
+    return getRegistrationMetadataSpecs(service, fileType)
 
 @router.get('/templates/{fileType}')
 async def templates(request: Request, fileType: str) -> list[TemplateFile]:
@@ -167,3 +176,29 @@ async def register(request: Request, data: Json[MethodRegistrationOption],
         return RegistrationResult(message = result.message, methodID = 0)
     else:
         return RegistrationResult(methodID = result.ID)
+
+@router.get('/specs/update/{ID}')
+async def updatingMetadataSpecs(request: Request, ID: int) \
+                               -> list[MetadataSpecification]:
+    config = request.state.context.config()
+    service = MethodCommand(config)
+    return getUpdatingMetadataSpecs(service, ID)
+
+@router.post("/update")
+async def update(request: Request, data: UpdateOption):
+    context = request.state.context
+    if not context.allowCommand():
+        raise HTTPException(status_code = 401)
+    
+    service = MethodCommand(context.config())
+    metadata = {entry.ID: entry.value for entry in data.metadata}
+    operations = [OperatingStepModel(name = X.name,description = X.description)
+                  for X in data.operations]
+    references = [getUpdatingReference(X) for X in data.references]
+    result = service.update(data.ID, metadata, references = references, 
+                            operations = operations)
+    
+    if not result.successful:
+        return RegistrationResult(message = result.message, methodID = 0)
+    else:
+        return RegistrationResult(methodID = data.ID)
