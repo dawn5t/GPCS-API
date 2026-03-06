@@ -41,7 +41,7 @@ class PartProperty(BaseModel):
 
 class PartDetail(Part):
     properties: dict[str, list[PartProperty]] = {}
-    startSite: int = 0
+    startSite: int | None = None
     insertStart: int = 0
     insertStop: int | None = None
     references: list[Reference] = []
