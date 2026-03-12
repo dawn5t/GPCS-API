@@ -21,6 +21,7 @@ LOCALE_DIR = BASE_DIR / 'locale'
 LOCAL_RESOURCE_ROOT = BASE_DIR / 'local'
 
 REFERENCE_DATABASE_BASEURL = {
+    'self': 'http://127.0.0.1/',
     'database': 'http://localhost/'
 }
 
