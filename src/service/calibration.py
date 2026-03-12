@@ -5,8 +5,9 @@ Created on Wed Feb  4 11:22:59 2026
 @author: Tz Wang <wangtianze23@mails.ucas.ac.cn>
 """
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
+from application.calibration.Part import EnvironmentalCalibration
 from application.query.Calibration import CalibrationQuery
 from application.query.Filter import QueryFilter
 from application.query.Pagination import PaginationOption
@@ -38,6 +39,19 @@ class ViewResult(BaseModel):
 
 class DeleteOption(BaseModel):
     itemIDs: list[int] = []
+
+class CalibrationOption(BaseModel):
+    partID: int
+    experimentIDs: list[int]
+    propertyName: str = ''
+    referencePartID: int | None = None
+    name: str = ''
+    author: str = ''
+    measureNames: list[str] | None = None
+
+class CalibrationResult(BaseModel):
+    message: str = ''
+    calibrationID: int
 
 @router.get('/view')
 async def view(request: Request, pageIndex: int = 1, pageSize: int = 100, 
@@ -72,3 +86,23 @@ async def viewDetail(request: Request, ID: int) -> CalibrationDetail:
                              partIDs = result.partIDs, 
                              contextIDs = result.contextIDs, 
                              experimentIDs = result.experimentIDs)
+
+@router.post('/calibrate')
+async def calibrate(request: Request, data: CalibrationOption):
+    context = request.state.context
+    if not context.allowCommand():
+        raise HTTPException(status_code = 401)
+    
+    service = EnvironmentalCalibration(context.config())
+    
+    result = service.calibrate(data.partID, data.experimentIDs, 
+                               referencePartID = data.referencePartID, 
+                               name = data.name,
+                               author = data.author,
+                               propertyName = data.propertyName,
+                               measureNames = data.measureNames)
+    
+    if not result.successful:
+        return CalibrationResult(message = result.message, calibrationID = 0)
+    else:
+        return CalibrationResult(calibrationID = result.ID)
