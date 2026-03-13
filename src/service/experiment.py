@@ -43,7 +43,7 @@ class ExperimentRecord(BaseModel):
     contextID: int | None
     partIDs: list[int] = []
     environment: list[Measure] = []
-    
+
 class ExperimentDetail(BaseModel):
     ID: int
     name: str
@@ -53,6 +53,9 @@ class ExperimentDetail(BaseModel):
     methodID: int | None
     records: list[ExperimentRecord] = []
     references: list[Reference] = []
+
+class ExperimentMeasures(BaseModel):
+    names: list[str] = []
 
 class ViewResult(BaseModel):
     pagination: PaginationResult
@@ -119,6 +122,14 @@ async def viewDetail(request: Request, ID: int) -> ExperimentDetail:
                             globalEnvironment = globalEnvironment, 
                             methodID = result.methodID, records = records, 
                             references = references)
+
+@router.get('/viewMeasures/{ID}')
+async def viewMeasures(request: Request, ID: int) -> ExperimentMeasures:
+    config = request.state.context.config()
+    
+    service = ExperimentQuery(config)
+    measureNames = service.viewMeasures(ID)
+    return ExperimentMeasures(names = measureNames)
 
 @router.post("/delete")
 async def delete(request: Request, data: DeleteOption):
