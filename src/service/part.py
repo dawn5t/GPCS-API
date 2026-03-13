@@ -46,6 +46,9 @@ class PartDetail(Part):
     insertStop: int | None = None
     references: list[Reference] = []
 
+class PartProperties(BaseModel):
+    names: list[str] = []
+
 class ViewResult(BaseModel):
     pagination: PaginationResult
     items: list[Part] = []
@@ -115,6 +118,14 @@ async def viewDetail(request: Request, ID: int) -> PartDetail:
                       insertStart = result.sequence.insertStart, 
                       insertStop = result.sequence.insertStop, 
                       properties = properties, references = references)
+
+@router.get('/viewProperties/{ID}')
+async def viewProperties(request: Request, ID: int) -> PartProperties:
+    config = request.state.context.config()
+    
+    service = PartQuery(config)
+    propertyNames = service.viewProperties(ID)
+    return PartProperties(names = propertyNames)
 
 @router.post("/delete")
 async def delete(request: Request, data: DeleteOption):
