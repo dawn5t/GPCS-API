@@ -10,7 +10,7 @@ from pydantic import BaseModel, Json
 from application.query.Filter import QueryFilter
 from application.query.Pagination import PaginationOption
 from application.query.Part import PartQuery
-from application.registration.Part import PartFileRegistration
+from application.registration.Part import PartRegistration,PartFileRegistration
 from application.command.Part import PartCommand
 from .file import \
     FileSpecification, TemplateFile, \
@@ -139,17 +139,23 @@ async def delete(request: Request, data: DeleteOption):
 async def fileSpecs(request: Request) -> FileSpecification:
     config = request.state.context.config()
     service = PartFileRegistration(config)
-    return getFileSpecs(service)
+    return getFileSpecs(service, allowInput = True)
 
 @router.get('/specs/metadata/{fileType}')
 async def metadataSpecs(request: Request, fileType: str) \
                        -> list[MetadataSpecification]:
     config = request.state.context.config()
-    service = PartFileRegistration(config)
+    if fileType == 'INPUT':
+        service = PartRegistration(config)
+    else:
+        service = PartFileRegistration(config)
     return getRegistrationMetadataSpecs(service, fileType)
 
 @router.get('/templates/{fileType}')
 async def templates(request: Request, fileType: str) -> list[TemplateFile]:
+    if fileType == 'INPUT':
+        return []
+    
     context = request.state.context
     service = PartFileRegistration(context.config())
     return getFileTemplates(service, fileType)
@@ -160,22 +166,27 @@ async def register(request: Request, data: Json[RegistrationOption],
     context = request.state.context
     if not context.allowCommand():
         raise HTTPException(status_code = 401)
-    service = PartFileRegistration(context.config())
+    
+    fileType = data.fileType
+    if fileType == 'INPUT':
+        service = PartRegistration(context.config())
+    else:
+        service = PartFileRegistration(context.config())
     
     metadata = parseMetadata(service, data.fileType, data.metadata)
     
-    fileType = data.fileType
-    tempFilenameList = await parseUploadedFiles(service, fileType, files)
-    if len(tempFilenameList) != len(files):
-        _ = Translation(context.currentLocale()).getTranslator()
-        return RegistrationResult(message = 
-                                  _('An error occurs when processing '
-                                    'the uploaded files'))
-    
-    result = service.registerFileCombination(fileType, tempFilenameList, 
+    if fileType == 'INPUT':
+        result = service.register(metadata)
+    else:
+        tempFilenameList = await parseUploadedFiles(service, fileType, files)
+        if len(tempFilenameList) != len(files):
+            _ = Translation(context.currentLocale()).getTranslator()
+            return RegistrationResult(message = 
+                                      _('An error occurs when processing '
+                                        'the uploaded files'))
+        result = service.registerFileCombination(fileType, tempFilenameList, 
                                              metadata)
-    
-    removeTempFiles(tempFilenameList)
+        removeTempFiles(tempFilenameList)
     
     if not result.successful:
         return RegistrationResult(message = result.message, partID = 0)

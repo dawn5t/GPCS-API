@@ -15,7 +15,7 @@ from application.registration.Method import \
 from application.command.Method import \
     MethodCommand, OperatingStep as OperatingStepModel
 from .file import \
-    FileFormat, FileSpecification, TemplateFile, \
+    FileSpecification, TemplateFile, \
     getFileSpecs, getFileTemplates, parseUploadedFiles, removeTempFiles
 from .filter import FilterParser
 from .localization import Translation
@@ -113,11 +113,7 @@ async def delete(request: Request, data: DeleteOption):
 async def fileSpecs(request: Request) -> FileSpecification:
     config = request.state.context.config()
     service = MethodFileRegistration(config)
-    specifications = getFileSpecs(service)
-    specifications.fileFormats.append(FileFormat(name = 'INPUT',
-                                                 multipleFiles = False, 
-                                                 defaultSuffixes = []))
-    return specifications
+    return getFileSpecs(service, allowInput = True)
 
 @router.get('/specs/metadata/{fileType}')
 async def metadataSpecs(request: Request, fileType: str) \

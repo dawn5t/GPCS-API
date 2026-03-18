@@ -34,9 +34,13 @@ def getFileFormat(service: FileRegistration,
                       multipleFiles = template.multipleFiles, 
                       defaultSuffixes = [X.suffix for X in template.files])
 
-def getFileSpecs(service: FileRegistration) -> FileSpecification:
+def getFileSpecs(service: FileRegistration, 
+                 allowInput: bool = False) -> FileSpecification:
     fileTypes = service.availableFormat()
     fileFormats = [getFileFormat(service, X) for X in fileTypes]
+    if allowInput:
+        fileFormats.append(FileFormat(name = 'INPUT', multipleFiles = False, 
+                                      defaultSuffixes = []))
     return FileSpecification(fileFormats = 
                              [X for X in fileFormats if X is not None])
 
