@@ -14,12 +14,13 @@ class QueryFilter(BaseModel):
     value: object | None = None
 
 class FilterParser:
+    builtinOperators = ('=', '<', '>', '<=', '>=', '@', '#')
+    
     @staticmethod
     def parseString(filterString: str) -> list[QueryFilter]:
         clauses = filterString.split(',')
-        operators = ['=' if '=' in X else 
-                     '@' if '@' in X else 
-                     '#' if '#' in X else None 
+        operators = [next(iter(Y for Y in FilterParser.builtinOperators 
+                               if Y in X), None) 
                      for X in clauses]
         names = [X[:X.index(Y)].strip() 
                  for X, Y in zip(clauses, operators) if Y is not None]

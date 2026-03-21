@@ -71,13 +71,21 @@ class UpdateOption(BaseModel):
 
 @router.get('/view')
 async def view(request: Request, pageIndex: int = 1, pageSize: int = 100, 
-               filter: str = '') -> ViewResult:
+               filter: str = '', propertyFilter: str = '') -> ViewResult:
     config = request.state.context.config()
     
     service = PartQuery(config)
-    filters = [QueryFilter(X.name, X.operator, X.value) 
-               for X in FilterParser.parseString(filter)]
-    result = service.view(filters, PaginationOption(pageIndex - 1, pageSize))
+    basicFilters = [QueryFilter(X.name, X.operator, X.value) 
+                    for X in FilterParser.parseString(filter)]
+    propertyFilters = [QueryFilter(X.name, X.operator, X.value) 
+                       for X in FilterParser.parseString(propertyFilter)]
+    if len(propertyFilters) > 0:
+        result = service.viewByProperty(propertyFilters, basicFilters, 
+                                        PaginationOption(pageIndex - 1, 
+                                                         pageSize))
+    else:
+        result = service.view(basicFilters, 
+                              PaginationOption(pageIndex - 1, pageSize))
     
     parts = [Part(ID = ID, functionality = functionality, 
                   name = name, sequence = sequence) 
