@@ -14,7 +14,7 @@ class QueryFilter(BaseModel):
     value: object | None = None
 
 class FilterParser:
-    builtinOperators = ('=', '<', '>', '<=', '>=', '@', '#')
+    builtinOperators = ('<=', '>=', '=', '<', '>', '@', '#')
     
     @staticmethod
     def parseString(filterString: str) -> list[QueryFilter]:
@@ -24,7 +24,7 @@ class FilterParser:
                      for X in clauses]
         names = [X[:X.index(Y)].strip() 
                  for X, Y in zip(clauses, operators) if Y is not None]
-        values = [X[X.index(Y) + 1:].strip() 
+        values = [X[X.index(Y) + len(Y):].strip() 
                   for X, Y in zip(clauses, operators) if Y is not None]
         return [QueryFilter(name = X, operator = Y, value = Z) 
                 for X, Y, Z in zip(names, operators, values) if len(Z) > 0]
