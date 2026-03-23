@@ -17,6 +17,18 @@ class FilterParser:
     builtinOperators = ('<=', '>=', '=', '<', '>', '@', '#')
     
     @staticmethod
+    def detectNumeral(value: str) -> object:
+        if '.' in value:
+            try:
+                return float(value)
+            except ValueError:
+                return value
+        try:
+            return int(value)
+        except ValueError:
+            return value
+    
+    @staticmethod
     def parseString(filterString: str) -> list[QueryFilter]:
         clauses = filterString.split(',')
         operators = [next(iter(Y for Y in FilterParser.builtinOperators 
@@ -26,5 +38,6 @@ class FilterParser:
                  for X, Y in zip(clauses, operators) if Y is not None]
         values = [X[X.index(Y) + len(Y):].strip() 
                   for X, Y in zip(clauses, operators) if Y is not None]
-        return [QueryFilter(name = X, operator = Y, value = Z) 
+        return [QueryFilter(name = X, operator = Y, 
+                            value = FilterParser.detectNumeral(Z)) 
                 for X, Y, Z in zip(names, operators, values) if len(Z) > 0]

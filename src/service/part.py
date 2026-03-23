@@ -50,7 +50,7 @@ class PartProperties(BaseModel):
     names: list[str] = []
 
 class ViewResult(BaseModel):
-    pagination: PaginationResult
+    pagination: PaginationResult = PaginationResult()
     items: list[Part] = []
 
 class DeleteOption(BaseModel):
@@ -86,6 +86,8 @@ async def view(request: Request, pageIndex: int = 1, pageSize: int = 100,
     else:
         result = service.view(basicFilters, 
                               PaginationOption(pageIndex - 1, pageSize))
+    if not result.successful:
+        return ViewResult()
     
     parts = [Part(ID = ID, functionality = functionality, 
                   name = name, sequence = sequence) 

@@ -58,7 +58,7 @@ class ExperimentMeasures(BaseModel):
     names: list[str] = []
 
 class ViewResult(BaseModel):
-    pagination: PaginationResult
+    pagination: PaginationResult = PaginationResult()
     items: list[Experiment] = []
 
 class DeleteOption(BaseModel):
@@ -79,13 +79,23 @@ class UpdateOption(BaseModel):
 
 @router.get('/view')
 async def view(request: Request, pageIndex: int = 1, pageSize: int = 100, 
-               filter: str = '') -> ViewResult:
+               filter: str = '', environmentFilter: str = '') -> ViewResult:
     config = request.state.context.config()
     
     service = ExperimentQuery(config)
-    filters = [QueryFilter(X.name, X.operator, X.value) 
-               for X in FilterParser.parseString(filter)]
-    result = service.view(filters, PaginationOption(pageIndex - 1, pageSize))
+    basicFilters = [QueryFilter(X.name, X.operator, X.value) 
+                    for X in FilterParser.parseString(filter)]
+    environmentFilters = [QueryFilter(X.name, X.operator, X.value) 
+                          for X in FilterParser.parseString(environmentFilter)]
+    if len(environmentFilters) > 0:
+        result = service.viewByEnvironment(environmentFilters, basicFilters, 
+                                           PaginationOption(pageIndex - 1, 
+                                                            pageSize))
+    else:
+        result = service.view(basicFilters, 
+                              PaginationOption(pageIndex - 1, pageSize))
+    if not result.successful:
+        return ViewResult()
     
     experiments = [Experiment(ID = ID, name = name, date = date, 
                               author = author, recordCount = recordCount) 
