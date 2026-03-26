@@ -22,7 +22,9 @@ LOCAL_RESOURCE_ROOT = BASE_DIR / 'local'
 
 REFERENCE_DATABASE_BASEURL = {
     'self': 'http://127.0.0.1/',
-    'database': 'http://localhost/'
+    'database': 'http://localhost/',
+    'NCBI': 'https://www.ncbi.nlm.nih.gov',
+    'NCBI-Datasets': 'https://www.ncbi.nlm.nih.gov/datasets'
 }
 
 CONTEXT_DEFAULT_ALLOW_COMMAND = True
