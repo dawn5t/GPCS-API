@@ -40,6 +40,7 @@ class PartProperty(BaseModel):
     calibrationID: int | None = None
 
 class PartDetail(Part):
+    note: str = ''
     properties: dict[str, list[PartProperty]] = {}
     startSite: int | None = None
     insertStart: int = 0
@@ -123,7 +124,8 @@ async def viewDetail(request: Request, ID: int) -> PartDetail:
                   for name in uniquePropertyNames}
     references = [getQueryReference(X) for X in result.references]
     return PartDetail(ID = result.ID, functionality = result.functionality, 
-                      name = result.name, sequence = result.sequence.sequence, 
+                      name = result.name, note = result.note, 
+                      sequence = result.sequence.sequence, 
                       startSite = result.sequence.start, 
                       insertStart = result.sequence.insertStart, 
                       insertStop = result.sequence.insertStop, 
