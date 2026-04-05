@@ -39,12 +39,18 @@ class PartProperty(BaseModel):
     referenceID: int | None = None
     calibrationID: int | None = None
 
+class PartRegion(BaseModel):
+    start: int
+    stop: int
+    annotation: str
+
 class PartDetail(Part):
     note: str = ''
-    properties: dict[str, list[PartProperty]] = {}
     startSite: int | None = None
     insertStart: int = 0
     insertStop: int | None = None
+    regions: list[PartRegion] = []
+    properties: dict[str, list[PartProperty]] = {}
     references: list[Reference] = []
 
 class PartProperties(BaseModel):
@@ -122,6 +128,9 @@ async def viewDetail(request: Request, ID: int) -> PartDetail:
                                 calibrationID = X.calibrationID) 
                    for X in result.properties if X.name == name] 
                   for name in uniquePropertyNames}
+    regions = [PartRegion(start = X.start, stop = X.stop, 
+                          annotation = X.annotation) 
+               for X in result.sequence.regions]
     references = [getQueryReference(X) for X in result.references]
     return PartDetail(ID = result.ID, functionality = result.functionality, 
                       name = result.name, note = result.note, 
@@ -129,7 +138,8 @@ async def viewDetail(request: Request, ID: int) -> PartDetail:
                       startSite = result.sequence.start, 
                       insertStart = result.sequence.insertStart, 
                       insertStop = result.sequence.insertStop, 
-                      properties = properties, references = references)
+                      regions = regions, properties = properties, 
+                      references = references)
 
 @router.get('/viewProperties/{ID}')
 async def viewProperties(request: Request, ID: int) -> PartProperties:
