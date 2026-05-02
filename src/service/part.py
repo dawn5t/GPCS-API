@@ -117,9 +117,7 @@ async def viewDetail(request: Request, ID: int) -> PartDetail:
     uniquePropertyNames = set(X.name for X in result.properties)
     properties = {name: 
                   [PartProperty(name = X.name, 
-                                measure = Measure(name = X.property.name, 
-                                                  value = X.property.value,
-                                                  unit = X.property.unit), 
+                                measure = Measure.fromModel(X.property), 
                                 environment = [Measure(name = Y.name, 
                                                        value = Y.value, 
                                                        unit = Y.unit) 

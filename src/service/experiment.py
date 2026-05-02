@@ -37,6 +37,7 @@ class Experiment(BaseModel):
 class ExperimentRecord(BaseModel):
     ID: str
     name: str
+    measure: Measure
     value: int | float | str
     unit: str
     sampleID: str
@@ -115,15 +116,14 @@ async def viewDetail(request: Request, ID: int) -> ExperimentDetail:
     
     service = ExperimentQuery(config)
     result = service.viewDetail(ID)
-    globalEnvironment = [Measure(name = X.name, value = X.value, unit = X.unit) 
+    globalEnvironment = [Measure.fromModel(X) 
                          for X in result.globalEnvironment]
-    records = [ExperimentRecord(ID = X.ID, name = X.name, 
-                                value = X.value, unit = X.unit, 
+    records = [ExperimentRecord(ID = X.ID, name = X.measure.name, 
+                                measure = Measure.fromModel(X.measure), 
+                                value = X.measure.value, unit = X.measure.unit,
                                 sampleID = X.sampleID, 
                                 contextID = X.contextID, partIDs = X.partIDs, 
-                                environment = [Measure(name = Y.name, 
-                                                       value = Y.value, 
-                                                       unit = Y.unit) 
+                                environment = [Measure.fromModel(Y) 
                                                for Y in X.environment]) 
                for X in result.records]
     references = [getQueryReference(X) for X in result.references]
