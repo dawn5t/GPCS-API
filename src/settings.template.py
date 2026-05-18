@@ -27,5 +27,7 @@ REFERENCE_DATABASE_BASEURL = {
     'NCBI-Datasets': 'https://www.ncbi.nlm.nih.gov/datasets'
 }
 
+FILE_EXTERNAL_ENCODINGS = ['UTF-8', 'GB18030']
+
 CONTEXT_DEFAULT_ALLOW_COMMAND = True
 CONTEXT_AUTHENTICATION_URL = ''

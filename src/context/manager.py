@@ -103,6 +103,8 @@ class BaseContextManager:
                                  localePath = settings.LOCALE_DIR, 
                                  databaseReferenceBaseUrlMap = 
                                  settings.REFERENCE_DATABASE_BASEURL, 
+                                 externalTextEncodings = 
+                                 settings.FILE_EXTERNAL_ENCODINGS, 
                                  debugOutput = self.debugging())
     
     def debugging(self) -> bool:
