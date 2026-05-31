@@ -20,6 +20,14 @@ LOCALE_DIR = BASE_DIR / 'locale'
 # Local (static) resources (datasets, species, etc.)
 LOCAL_RESOURCE_ROOT = BASE_DIR / 'local'
 
+EXTERNAL_DATABASE_BASEURL = {
+    'igem': 'https://api.registry.igem.org/v1'
+}
+
+EXTERNAL_DATABASE_REFERENCEURL = {
+    'igem': 'https://registry.igem.org'
+}
+
 REFERENCE_DATABASE_BASEURL = {
     'self': 'http://127.0.0.1/',
     'database': 'http://localhost/',

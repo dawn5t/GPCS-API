@@ -4,8 +4,8 @@
 #
 msgid ""
 msgstr ""
-"POT-Creation-Date: 2026-01-19 17:09+0800\n"
-"PO-Revision-Date: 2026-01-19 17:09+0800\n"
+"POT-Creation-Date: 2026-05-31 12:25+0800\n"
+"PO-Revision-Date: 2026-05-31 12:25+0800\n"
 "Last-Translator: Tz Wang <wangtianze23@mails.ucas.ac.cn>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -13,31 +13,16 @@ msgstr ""
 "Generated-By: pygettext.py 1.5\n"
 
 
-#: ./context.py:158
-msgid "Sequence of a replication unit"
-msgstr "复制单元序列"
+#: ./service/context.py:145 ./service/experiment.py:186
+#: ./service/method.py:165 ./service/part.py:205
+msgid "An error occurs when processing the uploaded files"
+msgstr "上传文件时出错"
 
-#: ./context.py:161
-msgid "Sequence of a transcription unit"
-msgstr "转录单元序列"
+#: ./service/importing.py:39
+msgid "External database \"{}\" is invalid"
+msgstr "外部数据库“{}”无效"
 
-#: ./context.py:164
-msgid "Sequence of a translation unit"
-msgstr "翻译单元序列"
-
-#: ./experiment.py:192
-msgid "Measurement of optical density and fluorescent intensity"
-msgstr "浊度及荧光强度测试数据"
-
-#: ./part.py:169
-msgid "Sequence of a promoter"
-msgstr "启动子序列"
-
-#: ./part.py:171
-msgid "Sequence of a ribosome binding site (RBS)"
-msgstr "核糖体结合位点（RBS）"
-
-#: ./part.py:174
-msgid "Sequence of a terminator"
-msgstr "终止子序列"
+#: ./service/importing.py:45
+msgid "An error occurred during importing parts from external database: {}"
+msgstr "从外部数据库导入元件时出错：{}"
 

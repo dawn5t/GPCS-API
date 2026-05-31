@@ -13,6 +13,7 @@ import tempfile
 import settings
 from locale import getdefaultlocale
 from infrastructure.config.Service import BaseServiceConfig
+from .external import ExternalDatabaseConfig
 
 
 class BaseContextManager:
@@ -117,6 +118,25 @@ class BaseContextManager:
             Whether the application is running in the debug mode.
         """
         return settings.DEBUG
+    
+    def externalDatabase(self, name: str) -> ExternalDatabaseConfig:
+        """
+        Get the configuration for accessing an external database.
+
+        Parameters
+        ----------
+        name : str
+            The name of an external database.
+
+        Returns
+        -------
+        ExternalDatabaseConfig
+            The configuration that can be used for accessing the database.
+        """
+        name = name.strip().lower()
+        baseURL = settings.EXTERNAL_DATABASE_BASEURL.get(name, '')
+        refenreceBaseURL = settings.EXTERNAL_DATABASE_REFERENCEURL.get(name,'')
+        return ExternalDatabaseConfig(name, baseURL, refenreceBaseURL)
     
     def staticResourcePath(self) -> str:
         """

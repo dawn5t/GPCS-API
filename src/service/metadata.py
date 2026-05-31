@@ -43,7 +43,7 @@ def getUpdatingMetadataSpecs(service: BaseCommand, ID: int):
     return specifications
 
 def parseMetadata(service: BaseRegistration, formatName: str, 
-                  data: dict[str, object]):
+                  data: list[MetadataEntry]):
     metadata = {}
     for metadataEntry in service.metadata(formatName):
         value = next(iter(X.value for X in data 

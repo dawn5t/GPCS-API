@@ -5,7 +5,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
-"POT-Creation-Date: 2026-01-19 17:09+0800\n"
+"POT-Creation-Date: 2026-05-31 12:25+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -15,31 +15,16 @@ msgstr ""
 "Generated-By: pygettext.py 1.5\n"
 
 
-#: ./context.py:158
-msgid "Sequence of a replication unit"
+#: ./service/context.py:145 ./service/experiment.py:186
+#: ./service/method.py:165 ./service/part.py:205
+msgid "An error occurs when processing the uploaded files"
 msgstr ""
 
-#: ./context.py:161
-msgid "Sequence of a transcription unit"
+#: ./service/importing.py:39
+msgid "External database \"{}\" is invalid"
 msgstr ""
 
-#: ./context.py:164
-msgid "Sequence of a translation unit"
-msgstr ""
-
-#: ./experiment.py:192
-msgid "Measurement of optical density and fluorescent intensity"
-msgstr ""
-
-#: ./part.py:169
-msgid "Sequence of a promoter"
-msgstr ""
-
-#: ./part.py:171
-msgid "Sequence of a ribosome binding site (RBS) "
-msgstr ""
-
-#: ./part.py:174
-msgid "Sequence of a terminator"
+#: ./service/importing.py:45
+msgid "An error occurred during importing parts from external database: {}"
 msgstr ""
 
