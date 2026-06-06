@@ -352,7 +352,8 @@ class LabDatabase(BaseExternalDatabase):
                 ]
                 
                 # Download the sequence file from a specific endpoint
-                fileURL = '{}/downloadPlasmidMap/{}'.format(self.baseURL, ID)
+                fileURL = '{}/downloadPlasmidMap/{}'.format(
+                                                    self.referenceBaseURL, ID)
                 try:
                     response = requests.get(fileURL)
                 except requests.RequestException:
