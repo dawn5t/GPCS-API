@@ -13,7 +13,7 @@ from application.command.Command import Reference as CommandReference
 class Reference(BaseModel):
     type: str
     ID: str
-    namespace: str
+    namespace: str = ''
     database: str = ''
     link: str = ''
 
