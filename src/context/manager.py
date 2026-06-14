@@ -119,6 +119,17 @@ class BaseContextManager:
         """
         return settings.DEBUG
     
+    def exportingNamespace(self) -> str:
+        """
+        Get the namespace for referencing GPCS entities by external resources.
+
+        Returns
+        -------
+        str
+            The namespace for referencing all entities in the specific format.
+        """
+        return settings.REFERENCE_EXPORTING_NAMESPACE
+    
     def externalDatabase(self, name: str) -> ExternalDatabaseConfig:
         """
         Get the configuration for accessing an external database.
