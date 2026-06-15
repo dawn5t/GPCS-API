@@ -7,7 +7,7 @@ Created on Fri Jun 12 17:55:59 2026
 
 import io
 from rdflib import Graph, Namespace, Literal, URIRef
-from rdflib.namespace import RDF, XSD
+from rdflib.namespace import DC, RDF, XSD
 from rdflib.plugins.parsers.RDFVOC import RDFVOC
 from rdflib.plugins.serializers.rdfxml import PrettyXMLSerializer
 from rdflib.plugins.serializers.xmlwriter import XMLWriter
@@ -135,6 +135,9 @@ class SequenceFeature(Feature):
     """
     className = 'SequenceFeature'
     
+    def addAnnotation(self, annotation: str):
+        self.graph.add((self.node, DC['description'], Literal(annotation)))
+    
     def addLocation(self, locationRange: LocationRange):
         self.graph.add((self.node, SBOL['hasLocation'], locationRange.node))
 
@@ -250,7 +253,7 @@ class SbolDocument:
                                   self.namespace, 
                                   local = 
                                   '{}/sequencefeature'.format(component.ID()))
-        # feature.addRole()
+        feature.addAnnotation(annotation)
         
         location = LocationRange(self.graph, '1', self.namespace, start, end, 
                                  sequence, local = feature.ID())
