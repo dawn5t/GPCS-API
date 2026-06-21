@@ -4,7 +4,7 @@
 #
 msgid ""
 msgstr ""
-"POT-Creation-Date: 2026-06-06 20:06+0800\n"
+"POT-Creation-Date: 2026-06-21 17:22+0800\n"
 "PO-Revision-Date: 2026-05-31 12:25+0800\n"
 "Last-Translator: Tz Wang <wangtianze23@mails.ucas.ac.cn>\n"
 "MIME-Version: 1.0\n"
@@ -16,6 +16,43 @@ msgstr ""
 #: service/part.py:205
 msgid "An error occurs when processing the uploaded files"
 msgstr "上传文件时出错"
+
+#: service/exporting.py:62
+msgid "Context ID not provided"
+msgstr "缺少遗传背景编号"
+
+#: service/exporting.py:68 service/exporting.py:103 service/exporting.py:172
+#: service/exporting.py:208
+msgid "Unsupported format: {}"
+msgstr "不支持格式：{}"
+
+#: service/exporting.py:76
+msgid "Context of ID {} not found"
+msgstr "找不到编号为{}的遗传背景"
+
+#: service/exporting.py:97
+msgid "Experiment ID not provided"
+msgstr "缺少实验编号"
+
+#: service/exporting.py:112
+msgid "Experiment of ID {} not found"
+msgstr "找不到编号为{}的实验"
+
+#: service/exporting.py:166
+msgid "Method ID not provided"
+msgstr "缺少方法编号"
+
+#: service/exporting.py:180
+msgid "Method of ID {} not found"
+msgstr "找不到编号为{}的方法"
+
+#: service/exporting.py:202
+msgid "Part ID not provided"
+msgstr "缺少元件编号"
+
+#: service/exporting.py:216
+msgid "Part of ID {} not found"
+msgstr "找不到编号为{}的元件"
 
 #: service/importing.py:40 service/importing.py:92
 msgid "External database \"{}\" is invalid"
