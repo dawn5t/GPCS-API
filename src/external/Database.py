@@ -337,18 +337,18 @@ class LabDatabase(BaseExternalDatabase):
                                                        partType)
                 properties = [
                     ItemProperty('name', response['name']), 
-                    ItemProperty('alias', response['alias']), 
+                    ItemProperty('alias', response['alias'] or ''), 
                     ItemProperty('functionality', 
                                  self.partFunctionalityMap[partType]), 
                     ItemProperty('sequence', response['level0sequence']), 
-                    ItemProperty('note', response['note'])
+                    ItemProperty('note', response['note'] or '')
                 ]
             elif namespace == 'plasmid':
                 properties = [
                     ItemProperty('name', response['name']), 
-                    ItemProperty('alias', response['alias']), 
+                    ItemProperty('alias', response['alias'] or ''), 
                     ItemProperty('sequence', response['sequenceconfirm']), 
-                    ItemProperty('note', response['note'])
+                    ItemProperty('note', response['note'] or '')
                 ]
                 
                 # Download the sequence file from a specific endpoint
