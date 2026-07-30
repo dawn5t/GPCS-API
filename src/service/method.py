@@ -93,6 +93,9 @@ async def viewDetail(request: Request, ID: int) -> MethodDetail:
     config = request.state.context.config()
     
     service = MethodQuery(config)
+    if not service.exists(ID):
+        raise HTTPException(status_code = 404)
+    
     result = service.viewDetail(ID)
     operations = [OperatingStep(name = X.name, description = X.description) 
                   for X in result.operations]

@@ -80,6 +80,9 @@ async def viewDetail(request: Request, ID: int) -> CalibrationDetail:
     config = request.state.context.config()
     
     service = CalibrationQuery(config)
+    if not service.exists(ID):
+        raise HTTPException(status_code = 404)
+    
     result = service.viewDetail(ID)
     return CalibrationDetail(ID = result.ID, name = result.name, 
                              date = result.date, author = result.author, 

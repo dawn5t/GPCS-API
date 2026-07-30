@@ -113,6 +113,9 @@ async def viewDetail(request: Request, ID: int) -> PartDetail:
     config = request.state.context.config()
     
     service = PartQuery(config)
+    if not service.exists(ID):
+        raise HTTPException(status_code = 404)
+    
     result = service.viewDetail(ID)
     uniquePropertyNames = set(X.name for X in result.properties)
     properties = {name: 
@@ -144,6 +147,9 @@ async def viewProperties(request: Request, ID: int) -> PartProperties:
     config = request.state.context.config()
     
     service = PartQuery(config)
+    if not service.exists(ID):
+        raise HTTPException(status_code = 404)
+    
     propertyNames = service.viewProperties(ID)
     return PartProperties(names = propertyNames)
 

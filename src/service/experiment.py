@@ -115,6 +115,9 @@ async def viewDetail(request: Request, ID: int) -> ExperimentDetail:
     config = request.state.context.config()
     
     service = ExperimentQuery(config)
+    if not service.exists(ID):
+        raise HTTPException(status_code = 404)
+    
     result = service.viewDetail(ID)
     globalEnvironment = [Measure.fromModel(X) 
                          for X in result.globalEnvironment]

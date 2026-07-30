@@ -92,6 +92,9 @@ async def viewDetail(request: Request, ID: int) -> ContextDetail:
     config = request.state.context.config()
     
     service = ContextQuery(config)
+    if not service.exists(ID):
+        raise HTTPException(status_code = 404)
+    
     result = service.viewDetail(ID)
     return ContextDetail(ID = result.ID, name = result.name, 
                          type = result.contextType, host = result.host, 
