@@ -158,7 +158,7 @@ async def delete(request: Request, data: DeleteOption):
     context = request.state.context
     if not context.allowCommand():
         raise HTTPException(status_code = 401)
-    service = PartCommand(context.config)
+    service = PartCommand(context.config())
     return [service.remove(ID) for ID in data.itemIDs]
 
 @router.get('/specs/file')
