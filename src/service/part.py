@@ -8,6 +8,8 @@ Created on Fri Sep 19 20:43:37 2025
 from fastapi import APIRouter, Request, HTTPException, UploadFile
 from application.maintenance.RelationshipBatch import relationshipBatch
 from pydantic import BaseModel, Json
+import logging
+from storage.originals import OriginalFileStore, OriginalFileError
 from application.query.Filter import QueryFilter
 from application.query.Pagination import PaginationOption
 from application.query.Part import PartQuery
@@ -54,6 +56,11 @@ class PartDetail(Part):
     regions: list[PartRegion] = []
     properties: dict[str, list[PartProperty]] = {}
     references: list[Reference] = []
+    featuresVersion: int = 1
+    features: list[dict] = []
+    featureCoordinateSystem: str = 'zero-based-half-open'
+    sequenceSha256: str = ''
+    sourceFiles: list[dict] = []
 
 class PartProperties(BaseModel):
     names: list[str] = []
@@ -71,7 +78,7 @@ class RegistrationOption(BaseModel):
 
 class RegistrationResult(BaseModel):
     message: str = ''
-    partID: int
+    partID: int = 0
 
 class UpdateOption(BaseModel):
     ID: int
@@ -142,7 +149,12 @@ async def viewDetail(request: Request, ID: int) -> PartDetail:
                       insertStart = result.sequence.insertStart, 
                       insertStop = result.sequence.insertStop, 
                       regions = regions, properties = properties, 
-                      references = references)
+                      references = references,
+                      featuresVersion=result.sequence.featuresVersion,
+                      features=result.sequence.features,
+                      featureCoordinateSystem=result.sequence.featureCoordinateSystem,
+                      sequenceSha256=result.sequence.sequenceSha256,
+                      sourceFiles=result.sequence.sourceFiles)
 
 @router.get('/viewProperties/{ID}')
 async def viewProperties(request: Request, ID: int) -> PartProperties:
@@ -213,10 +225,41 @@ async def register(request: Request, data: Json[RegistrationOption],
             return RegistrationResult(message = 
                                       _('An error occurs when processing '
                                         'the uploaded files'))
-        result = runRelationshipWrite(
-            service.config, service.registerFileCombination,
-            fileType, tempFilenameList, metadata)
-        removeTempFiles(tempFilenameList)
+        try:
+            if fileType in ('Genbank', 'Snapgene'):
+                store = OriginalFileStore(service.config)
+                record = store.archive(tempFilenameList[0], files[0].filename,
+                                       'genbank' if fileType == 'Genbank' else 'snapgene')
+                try:
+                    with relationshipBatch(service.config, eager=True):
+                        existing = set(service.repository.database.idList())
+                        result = service.registerFileCombination(
+                            fileType, tempFilenameList, metadata,
+                            sourceUploadID=record['uploadID'])
+                        if not result.successful:
+                            store.fail(record['uploadID'], 'REGISTRATION_FAILED')
+                        else:
+                            try:
+                                store.link(record['uploadID'], result.ID)
+                            except Exception:
+                                # Registration creates a new Part; never remove a preexisting one.
+                                if result.ID not in existing:
+                                    service.repository.discard(result.ID)
+                                raise
+                except Exception:
+                    try:
+                        store.fail(record['uploadID'], 'REGISTRATION_OR_LINK_FAILED')
+                    except Exception:
+                        logging.getLogger(__name__).exception('Could not record failed original upload')
+                    raise
+            else:
+                result = runRelationshipWrite(
+                    service.config, service.registerFileCombination,
+                    fileType, tempFilenameList, metadata)
+        except OriginalFileError as error:
+            raise HTTPException(status_code=503, detail='Original file could not be preserved.') from error
+        finally:
+            removeTempFiles(tempFilenameList)
     
     if not result.successful:
         return RegistrationResult(message = result.message, partID = 0)

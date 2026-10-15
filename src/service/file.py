@@ -16,6 +16,7 @@ class FileFormat(BaseModel):
     name: str
     multipleFiles: bool = False
     defaultSuffixes: list[str] = []
+    acceptedSuffixes: list[list[str]] = []
 
 class FileSpecification(BaseModel):
     fileFormats: list[FileFormat | None] = []
@@ -32,7 +33,10 @@ def getFileFormat(service: FileRegistration,
     template = templates[0]
     return FileFormat(name = fileType, 
                       multipleFiles = template.multipleFiles, 
-                      defaultSuffixes = [X.suffix for X in template.files])
+                      defaultSuffixes = [X.suffix for X in template.files],
+                      acceptedSuffixes = [
+                          ['.gb', '.gbk'] if fileType == 'Genbank' and X.suffix.lower() in ('.gb', '.gbk')
+                          else [X.suffix.lower()] for X in template.files])
 
 def getFileSpecs(service: FileRegistration, 
                  allowInput: bool = False) -> FileSpecification:
@@ -57,34 +61,41 @@ async def parseUploadedFiles(service: FileRegistration, fileType: str,
     if fileFormat is None:
         raise HTTPException(status_code = 400, detail = 'Invalid file type!')
     
-    fileSuffixList = fileFormat.defaultSuffixes
-    if fileFormat.multipleFiles:
-        fileSuffixList += [fileFormat.defaultSuffixes[-1]] * \
-                          (len(files) - len(fileSuffixList))
-    if len(files) != len(fileSuffixList):
-        raise HTTPException(status_code = 400, detail = 'Invalid file number!')
-    for file in files:
+    slots = [list(slot) for slot in fileFormat.acceptedSuffixes]
+    if not slots:
+        raise HTTPException(status_code=400, detail='Invalid file number!')
+    if fileFormat.multipleFiles and len(files) >= len(slots):
+        slots.extend([list(slots[-1]) for _ in range(len(files) - len(slots))])
+    if len(files) != len(slots):
+        raise HTTPException(status_code=400, detail='Invalid file number!')
+    for file, accepted in zip(files, slots):
+        suffix = os.path.splitext(file.filename or '')[1].lower()
+        if suffix not in accepted:
+            raise HTTPException(status_code=400, detail='Invalid file suffix!')
         if file.size == 0:
-            raise HTTPException(status_code = 400, 
-                                detail = 'File {} has an invalid content!'.
-                                         format(file.filename))
-    
-    tempFilenameList = []
-    for file, suffix in zip(files, fileSuffixList):
-        # Dump uploaded files into temporary files
-        tempFilename = tempfile.mktemp(suffix = suffix)
-        try:
-            with open(tempFilename, 'wb') as tempFile:
-                tempFile.write(await file.read())
-                tempFilenameList.append(tempFilename)
-                tempFile.close()
-        except:
-            # Dumping failed; clear all temporary files
-            for tempFilename in tempFilenameList:
-                os.remove(tempFilename)
-            return []
-    return tempFilenameList
+            raise HTTPException(status_code=400, detail='Uploaded file is empty!')
+
+    filenames = []
+    try:
+        for file in files:
+            suffix = os.path.splitext(file.filename)[1].lower()
+            size = 0
+            with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as target:
+                filenames.append(target.name)
+                while chunk := await file.read(1024 * 1024):
+                    target.write(chunk)
+                    size += len(chunk)
+            if size == 0:
+                raise HTTPException(status_code=400, detail='Uploaded file is empty!')
+        return filenames
+    except BaseException:
+        removeTempFiles(filenames)
+        raise
+
 
 def removeTempFiles(files: list[str]):
     for filename in files:
-        os.remove(filename)
+        try:
+            os.remove(filename)
+        except FileNotFoundError:
+            pass

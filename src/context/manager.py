@@ -106,7 +106,8 @@ class BaseContextManager:
                                  settings.REFERENCE_DATABASE_BASEURL, 
                                  externalTextEncodings = 
                                  settings.FILE_EXTERNAL_ENCODINGS, 
-                                 debugOutput = self.debugging())
+                                 debugOutput = self.debugging(),
+                                 originalResourcePath = getattr(settings, 'ORIGINAL_FILES_ROOT', None))
     
     def debugging(self) -> bool:
         """

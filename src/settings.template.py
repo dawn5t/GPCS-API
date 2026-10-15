@@ -20,6 +20,10 @@ LOCALE_DIR = BASE_DIR / 'locale'
 # Local (static) resources (datasets, species, etc.)
 LOCAL_RESOURCE_ROOT = BASE_DIR / 'local'
 
+# Private original uploads; None uses a .gpcs-originals sibling of each dataset.
+# Keep this outside static datasets and include it in private backups.
+ORIGINAL_FILES_ROOT = None
+
 EXTERNAL_DATABASE_BASEURL = {
     'igem': 'https://api.registry.igem.org/v1'
 }

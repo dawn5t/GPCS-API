@@ -8,7 +8,7 @@ Created on Fri Sep 19 20:41:09 2025
 from fastapi import FastAPI
 from context.middleware import BaseContextMiddleware
 from service import (calibration, context, experiment, exporting, importing, 
-                     method, part, relationship)
+                     method, part, relationship, originals)
 
 
 app = FastAPI(root_path = '/api')
@@ -23,3 +23,4 @@ app.include_router(importing.router)
 app.include_router(method.router)
 app.include_router(part.router)
 app.include_router(relationship.router)
+app.include_router(originals.router)
