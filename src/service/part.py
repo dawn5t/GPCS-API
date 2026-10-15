@@ -6,6 +6,7 @@ Created on Fri Sep 19 20:43:37 2025
 """
 
 from fastapi import APIRouter, Request, HTTPException, UploadFile
+from application.maintenance.RelationshipBatch import relationshipBatch
 from pydantic import BaseModel, Json
 from application.query.Filter import QueryFilter
 from application.query.Pagination import PaginationOption
@@ -16,6 +17,7 @@ from .file import \
     FileSpecification, TemplateFile, \
     getFileSpecs, getFileTemplates, parseUploadedFiles, removeTempFiles
 from .filter import FilterParser
+from .relationship_write import runRelationshipWrite
 from .localization import Translation
 from .measure import Measure
 from .metadata import \
@@ -159,7 +161,8 @@ async def delete(request: Request, data: DeleteOption):
     if not context.allowCommand():
         raise HTTPException(status_code = 401)
     service = PartCommand(context.config())
-    return [service.remove(ID) for ID in data.itemIDs]
+    with relationshipBatch(service.config, eager=True):
+        return [service.remove(ID) for ID in data.itemIDs]
 
 @router.get('/specs/file')
 async def fileSpecs(request: Request) -> FileSpecification:
@@ -202,7 +205,7 @@ async def register(request: Request, data: Json[RegistrationOption],
     metadata = parseMetadata(service, data.fileType, data.metadata)
     
     if fileType == 'INPUT':
-        result = service.register(metadata)
+        result = runRelationshipWrite(service.config, service.register, metadata)
     else:
         tempFilenameList = await parseUploadedFiles(service, fileType, files)
         if len(tempFilenameList) != len(files):
@@ -210,8 +213,9 @@ async def register(request: Request, data: Json[RegistrationOption],
             return RegistrationResult(message = 
                                       _('An error occurs when processing '
                                         'the uploaded files'))
-        result = service.registerFileCombination(fileType, tempFilenameList, 
-                                             metadata)
+        result = runRelationshipWrite(
+            service.config, service.registerFileCombination,
+            fileType, tempFilenameList, metadata)
         removeTempFiles(tempFilenameList)
     
     if not result.successful:
@@ -235,9 +239,10 @@ async def update(request: Request, data: UpdateOption):
     service = PartCommand(context.config())
     metadata = {entry.ID: entry.value for entry in data.metadata}
     references = [getUpdatingReference(X) for X in data.references]
-    result = service.update(data.ID, metadata, references = references)
-    
-    if not result.successful:
-        return RegistrationResult(message = result.message, partID = 0)
-    else:
-        return RegistrationResult(partID = data.ID)
+    with relationshipBatch(service.config, eager=True):
+        result = service.update(data.ID, metadata, references = references)
+
+        if not result.successful:
+            return RegistrationResult(message = result.message, partID = 0)
+        else:
+            return RegistrationResult(partID = data.ID)

@@ -6,6 +6,7 @@ Created on Sat Sep 20 16:39:33 2025
 """
 
 from fastapi import APIRouter, Request, HTTPException, UploadFile
+from application.maintenance.RelationshipBatch import relationshipBatch
 from pydantic import BaseModel, Json
 from application.query.Context import ContextQuery, UnitView
 from application.query.Filter import QueryFilter
@@ -16,6 +17,7 @@ from .file import \
     FileSpecification, TemplateFile, \
     getFileSpecs, getFileTemplates, parseUploadedFiles, removeTempFiles
 from .filter import FilterParser
+from .relationship_write import runRelationshipWrite
 from .localization import Translation
 from .metadata import \
     MetadataEntry, MetadataSpecification, getRegistrationMetadataSpecs, \
@@ -109,7 +111,8 @@ async def delete(request: Request, data: DeleteOption):
     if not context.allowCommand():
         raise HTTPException(status_code = 401)
     service = ContextCommand(context.config())
-    return [service.remove(ID) for ID in data.itemIDs]
+    with relationshipBatch(service.config, eager=True):
+        return [service.remove(ID) for ID in data.itemIDs]
 
 @router.get('/specs/file')
 async def fileSpecs(request: Request) -> FileSpecification:
@@ -148,8 +151,9 @@ async def register(request: Request, data: Json[RegistrationOption],
                                   _('An error occurs when processing '
                                     'the uploaded files'))
     
-    result = service.registerFileCombination(fileType, tempFilenameList, 
-                                             metadata)
+    result = runRelationshipWrite(
+        service.config, service.registerFileCombination,
+        fileType, tempFilenameList, metadata)
     
     removeTempFiles(tempFilenameList)
     
@@ -174,9 +178,10 @@ async def update(request: Request, data: UpdateOption):
     service = ContextCommand(context.config())
     metadata = {entry.ID: entry.value for entry in data.metadata}
     references = [getUpdatingReference(X) for X in data.references]
-    result = service.update(data.ID, metadata, references = references)
-    
-    if not result.successful:
-        return RegistrationResult(message = result.message, contextID = 0)
-    else:
-        return RegistrationResult(contextID = data.ID)
+    with relationshipBatch(service.config, eager=True):
+        result = service.update(data.ID, metadata, references = references)
+
+        if not result.successful:
+            return RegistrationResult(message = result.message, contextID = 0)
+        else:
+            return RegistrationResult(contextID = data.ID)
