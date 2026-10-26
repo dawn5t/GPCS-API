@@ -34,12 +34,6 @@ from .reference import Reference, getQueryReference, getUpdatingReference
 
 router = APIRouter(prefix = '/part', tags = ['part'])
 
-class Part(BaseModel):
-    ID: int
-    functionality: str
-    name: str
-    sequence: str
-
 class PartProperty(BaseModel):
     measure: Measure
     environment: list[Measure] = []
@@ -47,6 +41,20 @@ class PartProperty(BaseModel):
     calibrationID: int | None = None
     measurementID: str | None = None
     measurementIdentityScope: Literal['content'] | None = None
+    displayEligible: bool | None = None
+
+class StrengthSummary(BaseModel):
+    version: Literal[1] = 1
+    reason: Literal['display-default', 'first-valid-default', 'no-valid-measurements',
+                    'default-unavailable', 'default-ambiguous']
+    measurement: PartProperty | None = None
+
+class Part(BaseModel):
+    ID: int
+    functionality: str
+    name: str
+    sequence: str
+    strengthSummary: StrengthSummary | None = None
 
 class PartRegion(BaseModel):
     start: int
@@ -97,63 +105,26 @@ class UpdateOption(BaseModel):
     metadata: list[MetadataEntry]
     references: list[Reference] = []
 
-@router.get('/view')
-async def view(request: Request, pageIndex: int = 1, pageSize: int = 100, 
-               filter: str = '', propertyFilter: str = '') -> ViewResult:
-    config = request.state.context.config()
-    
-    service = PartQuery(config)
-    basicFilters = [QueryFilter(X.name, X.operator, X.value) 
-                    for X in FilterParser.parseString(filter)]
-    propertyFilters = [QueryFilter(X.name, X.operator, X.value) 
-                       for X in FilterParser.parseString(propertyFilter)]
-    if len(propertyFilters) > 0:
-        result = service.viewByProperty(propertyFilters, basicFilters, 
-                                        PaginationOption(pageIndex - 1, 
-                                                         pageSize))
-    else:
-        result = service.view(basicFilters, 
-                              PaginationOption(pageIndex - 1, pageSize))
-    if not result.successful:
-        return ViewResult()
-    
-    parts = [Part(ID = ID, functionality = functionality, 
-                  name = name, sequence = sequence) 
-             for ID, functionality, name, sequence in 
-                 zip(result.IDs, result.functionalities, result.names, 
-                     result.sequences)]
-    pagination = PaginationResult(pageCount = result.pagination.pageCount, 
-                                  pageIndex = result.pagination.pageIndex + 1, 
-                                  itemCount = result.pagination.itemCount, 
-                                  start = result.pagination.start, 
-                                  stop = result.pagination.stop)
-    return ViewResult(pagination = pagination, items = parts)
-
-@router.get('/detail/{ID}')
-async def viewDetail(request: Request, ID: int) -> PartDetail:
-    config = request.state.context.config()
-    
-    service = PartQuery(config)
-    if not service.exists(ID):
-        raise HTTPException(status_code = 404)
-    
-    result = service.viewDetail(ID)
+def _strengthData(config, result):
+    """Serialize once and select a coherent measurement for list and detail."""
     uniquePropertyNames = set(X.name for X in result.properties)
-    properties = {name: 
-                  [PartProperty(name = X.name, 
-                                measure = Measure.fromModel(X.property), 
-                                environment = [Measure(name = Y.name, 
-                                                       value = Y.value, 
-                                                       unit = Y.unit) 
-                                               for Y in X.environment], 
-                                referenceID = X.referenceID, 
-                                calibrationID = X.calibrationID) 
-                   for X in result.properties if X.name == name] 
+    properties = {name:
+                  [PartProperty(name = X.name,
+                                measure = Measure.fromModel(X.property),
+                                environment = [Measure(name = Y.name,
+                                                       value = Y.value,
+                                                       unit = Y.unit)
+                                               for Y in X.environment],
+                                referenceID = X.referenceID,
+                                calibrationID = X.calibrationID)
+                   for X in result.properties if X.name == name]
                   for name in uniquePropertyNames}
     strengthRecords = []
+    eligible = []
     for source, property in zip(
             (item for item in result.properties if item.name == 'strength'),
             properties.get('strength', [])):
+        property.displayEligible = False
         rawValue = source.property.value
         if (type(rawValue) not in (int, float)
                 or (type(rawValue) is float and not isfinite(rawValue))):
@@ -163,7 +134,7 @@ async def viewDetail(request: Request, ID: int) -> PartDetail:
         if any(type(condition.value) is bool for condition in source.environment):
             # Environment booleans must not become numeric matching conditions.
             continue
-        record = property.model_dump(exclude={'measurementID', 'measurementIdentityScope'})
+        record = property.model_dump(exclude={'measurementID', 'measurementIdentityScope', 'displayEligible'})
         for key in ('methodID', 'provenance'):
             if hasattr(source, key):
                 record[key] = getattr(source, key)
@@ -173,10 +144,72 @@ async def viewDetail(request: Request, ID: int) -> PartDetail:
         except (TypeError, ValueError, RecursionError):
             # Unsupported optional provenance must not break an existing detail.
             pass
+        property.displayEligible = True
+        eligible.append(property)
         strengthRecords.append(record)
     strengthDisplayDefault = resolveStrengthDisplayDefault(
         config.staticResource.staticPath, result.ID, result.name,
         result.sequence.sequence, strengthRecords)
+    status = strengthDisplayDefault['status']
+    measurement = None
+    if status == 'selected':
+        matches = [item for item in eligible
+                   if item.measurementID == strengthDisplayDefault['measurementID']]
+        if len(matches) == 1:
+            measurement, reason = matches[0], 'display-default'
+        else:
+            reason = 'default-ambiguous' if len(matches) > 1 else 'default-unavailable'
+    elif status == 'unconfigured':
+        measurement = next(iter(eligible), None)
+        reason = 'first-valid-default' if measurement is not None else 'no-valid-measurements'
+    else:
+        reason = 'default-ambiguous' if status == 'ambiguous' else 'default-unavailable'
+    return properties, strengthDisplayDefault, StrengthSummary(reason=reason, measurement=measurement)
+
+
+@router.get('/view')
+async def view(request: Request, pageIndex: int = 1, pageSize: int = 100,
+               filter: str = '', propertyFilter: str = '') -> ViewResult:
+    config = request.state.context.config()
+
+    service = PartQuery(config)
+    basicFilters = [QueryFilter(X.name, X.operator, X.value)
+                    for X in FilterParser.parseString(filter)]
+    propertyFilters = [QueryFilter(X.name, X.operator, X.value)
+                       for X in FilterParser.parseString(propertyFilter)]
+    if len(propertyFilters) > 0:
+        result = service.viewByProperty(propertyFilters, basicFilters,
+                                        PaginationOption(pageIndex - 1,
+                                                         pageSize))
+    else:
+        result = service.view(basicFilters,
+                              PaginationOption(pageIndex - 1, pageSize))
+    if not result.successful:
+        return ViewResult()
+
+    parts = [Part(ID = ID, functionality = functionality,
+                  name = name, sequence = sequence,
+                  strengthSummary = _strengthData(config, strength)[2])
+             for ID, functionality, name, sequence, strength in
+                 zip(result.IDs, result.functionalities, result.names,
+                     result.sequences, result.strengthDetails)]
+    pagination = PaginationResult(pageCount = result.pagination.pageCount,
+                                  pageIndex = result.pagination.pageIndex + 1,
+                                  itemCount = result.pagination.itemCount,
+                                  start = result.pagination.start,
+                                  stop = result.pagination.stop)
+    return ViewResult(pagination = pagination, items = parts)
+
+@router.get('/detail/{ID}')
+async def viewDetail(request: Request, ID: int) -> PartDetail:
+    config = request.state.context.config()
+
+    service = PartQuery(config)
+    if not service.exists(ID):
+        raise HTTPException(status_code = 404)
+
+    result = service.viewDetail(ID)
+    properties, strengthDisplayDefault, strengthSummary = _strengthData(config, result)
     regions = [PartRegion(start = X.start, stop = X.stop, 
                           annotation = X.annotation) 
                for X in result.sequence.regions]
@@ -190,6 +223,7 @@ async def viewDetail(request: Request, ID: int) -> PartDetail:
                       regions = regions, properties = properties, 
                       references = references,
                       strengthDisplayDefault=strengthDisplayDefault,
+                      strengthSummary=strengthSummary,
                       featuresVersion=result.sequence.featuresVersion,
                       features=result.sequence.features,
                       featureCoordinateSystem=result.sequence.featureCoordinateSystem,

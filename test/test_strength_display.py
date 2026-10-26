@@ -174,5 +174,64 @@ class StrengthDisplayHTTPTests(unittest.TestCase):
                 self.assertEqual(self.get()['strengthDisplayDefault']['status'], 'selected')
 
 
+    def page(self, suffix=''):
+        page = SimpleNamespace(successful=True, IDs=[8], functionalities=['RBS'],
+            names=['example'], sequences=['TG'], strengthDetails=[self.result],
+            pagination=SimpleNamespace(pageCount=1, pageIndex=0, itemCount=1, start=0, stop=1))
+        self.query.return_value.view.return_value = page
+        self.query.return_value.viewByProperty.return_value = page
+        response = self.client.get('/part/view?pageSize=20' + suffix)
+        self.assertEqual(response.status_code, 200)
+        self.query.return_value.viewDetail.assert_not_called()
+        return response.json()['items'][0]
+
+    def test_page_summary_is_one_measurement_and_matches_detail(self):
+        other = deepcopy(self.strength)
+        other.property.value = 77
+        other.environment[0].value = 'different host'
+        self.result.properties.insert(0, other)
+        self.configure()
+        item = self.page()
+        self.assertEqual(item['sequence'], 'TG')
+        self.assertNotIn('properties', item)
+        self.assertNotIn('features', item)
+        self.assertEqual(item['strengthSummary']['measurement']['measure']['value'], 0)
+        self.assertEqual(item['strengthSummary'], self.get()['strengthSummary'])
+
+    def test_page_fallback_skips_invalid_and_accepts_zero(self):
+        invalid = deepcopy(self.strength)
+        self.result.properties.insert(0, invalid)
+        for value in [True, False, '1', '']:
+            invalid.property.value = value
+            summary = self.page()['strengthSummary']
+            self.assertEqual(summary['reason'], 'first-valid-default')
+            self.assertEqual(summary['measurement']['measure']['value'], 0)
+            self.assertTrue(summary['measurement']['displayEligible'])
+
+    def test_property_filtered_page_has_same_summary(self):
+        item = self.page('&propertyFilter=strength>0')
+        self.query.return_value.viewByProperty.assert_called_once()
+        self.query.return_value.view.assert_not_called()
+        self.assertEqual(item['strengthSummary'], self.get()['strengthSummary'])
+
+    def test_page_empty_strength_is_explicit(self):
+        self.result.properties = []
+        self.assertEqual(self.page()['strengthSummary'],
+                         {'version': 1, 'reason': 'no-valid-measurements', 'measurement': None})
+
+    def test_page_invalid_and_missing_defaults_fail_closed(self):
+        self.configure()
+        self.result.name = 'changed'
+        self.assertEqual(self.page()['strengthSummary']['reason'], 'default-unavailable')
+        (self.root / 'strength-display.json').write_text('{bad', encoding='utf-8')
+        self.assertIsNone(self.page()['strengthSummary']['measurement'])
+
+    def test_page_duplicate_configured_measurement_is_ambiguous(self):
+        self.configure()
+        self.result.properties.append(deepcopy(self.strength))
+        self.assertEqual(self.page()['strengthSummary'],
+                         {'version': 1, 'reason': 'default-ambiguous', 'measurement': None})
+
+
 if __name__ == '__main__':
     unittest.main()
