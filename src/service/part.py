@@ -7,12 +7,15 @@ Created on Fri Sep 19 20:43:37 2025
 
 from fastapi import APIRouter, Request, HTTPException, UploadFile
 from application.maintenance.RelationshipBatch import relationshipBatch
-from pydantic import BaseModel, Json
+from pydantic import BaseModel, Json, Field
 import logging
+from math import isfinite
 from storage.originals import OriginalFileStore, OriginalFileError
 from application.query.Filter import QueryFilter
 from application.query.Pagination import PaginationOption
 from application.query.Part import PartQuery
+from application.query.StrengthDisplay import measurementIdentity, resolveStrengthDisplayDefault
+from typing import Literal
 from application.registration.Part import PartRegistration,PartFileRegistration
 from application.command.Part import PartCommand
 from .file import \
@@ -42,13 +45,22 @@ class PartProperty(BaseModel):
     environment: list[Measure] = []
     referenceID: int | None = None
     calibrationID: int | None = None
+    measurementID: str | None = None
+    measurementIdentityScope: Literal['content'] | None = None
 
 class PartRegion(BaseModel):
     start: int
     stop: int
     annotation: str
 
+class StrengthDisplayDefault(BaseModel):
+    version: Literal[1] = 1
+    status: Literal['selected', 'unconfigured', 'missing', 'ambiguous', 'invalid'] = 'unconfigured'
+    ruleID: str | None = None
+    measurementID: str | None = None
+
 class PartDetail(Part):
+    strengthDisplayDefault: StrengthDisplayDefault = Field(default_factory=StrengthDisplayDefault)
     note: str = ''
     startSite: int | None = None
     insertStart: int = 0
@@ -138,6 +150,33 @@ async def viewDetail(request: Request, ID: int) -> PartDetail:
                                 calibrationID = X.calibrationID) 
                    for X in result.properties if X.name == name] 
                   for name in uniquePropertyNames}
+    strengthRecords = []
+    for source, property in zip(
+            (item for item in result.properties if item.name == 'strength'),
+            properties.get('strength', [])):
+        rawValue = source.property.value
+        if (type(rawValue) not in (int, float)
+                or (type(rawValue) is float and not isfinite(rawValue))):
+            # Keep legacy response serialization, but never identify/select
+            # a bool or nonnumeric value after that serialization coerces it.
+            continue
+        if any(type(condition.value) is bool for condition in source.environment):
+            # Environment booleans must not become numeric matching conditions.
+            continue
+        record = property.model_dump(exclude={'measurementID', 'measurementIdentityScope'})
+        for key in ('methodID', 'provenance'):
+            if hasattr(source, key):
+                record[key] = getattr(source, key)
+        try:
+            property.measurementID = measurementIdentity(result.ID, record)
+            property.measurementIdentityScope = 'content'
+        except (TypeError, ValueError, RecursionError):
+            # Unsupported optional provenance must not break an existing detail.
+            pass
+        strengthRecords.append(record)
+    strengthDisplayDefault = resolveStrengthDisplayDefault(
+        config.staticResource.staticPath, result.ID, result.name,
+        result.sequence.sequence, strengthRecords)
     regions = [PartRegion(start = X.start, stop = X.stop, 
                           annotation = X.annotation) 
                for X in result.sequence.regions]
@@ -150,6 +189,7 @@ async def viewDetail(request: Request, ID: int) -> PartDetail:
                       insertStop = result.sequence.insertStop, 
                       regions = regions, properties = properties, 
                       references = references,
+                      strengthDisplayDefault=strengthDisplayDefault,
                       featuresVersion=result.sequence.featuresVersion,
                       features=result.sequence.features,
                       featureCoordinateSystem=result.sequence.featureCoordinateSystem,
