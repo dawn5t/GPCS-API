@@ -15,7 +15,7 @@ class Distribution(BaseModel):
 
 class Measure(BaseModel):
     name: str
-    value: int | float | str
+    value: int | float | str | None
     distribution: Distribution | None = None
     unit: str = ''
     
