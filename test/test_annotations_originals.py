@@ -94,6 +94,37 @@ class AnnotationOriginalHTTPTests(unittest.TestCase):
         self.assertTrue(any(len(feature['segments']) > 1 for feature in detail['features']))
         self.assertTrue(any(feature['status'] != 'imported' for feature in detail['features']))
 
+    def test_catalog_excludes_annotations_and_history_after_sequence_edit(self):
+        ID, before, _ = self.registered()
+        response = self.client.post('/part/update', json={'ID': ID,
+            'metadata': [{'ID': 3, 'value': before['sequence'] + 'A'}]})
+        self.assertEqual(response.status_code, 200, response.text)
+
+        response = self.client.get('/part/view?pageSize=20')
+        self.assertEqual(response.status_code, 200, response.text)
+        item = next(item for item in response.json()['items'] if item['ID'] == ID)
+        self.assertEqual(set(item), {'ID', 'name', 'functionality', 'sequence', 'strengthSummary'})
+        detail = self.client.get(f'/part/detail/{ID}').json()
+        self.assertTrue(detail['features'])
+        self.assertEqual(detail['sourceFiles'], before['sourceFiles'])
+        self.assertNotIn('annotationHistory', detail)
+
+    def test_unannotated_detail_preserves_empty_annotation_contract(self):
+        repository = BasePartRepository(PartDB(self.config.staticResource))
+        repository.deposit(BasePart(90, RbsFunctionality(), sequence=PartSequence('ATCG')))
+
+        response = self.client.get('/part/detail/90')
+
+        self.assertEqual(response.status_code, 200, response.text)
+        detail = response.json()
+        self.assertEqual(detail['featuresVersion'], 1)
+        self.assertEqual(detail['featureCoordinateSystem'], 'zero-based-half-open')
+        self.assertEqual(detail['sequenceSha256'], hashlib.sha256(b'ATCG').hexdigest())
+        self.assertEqual(detail['features'], [])
+        self.assertEqual(detail['sourceFiles'], [])
+        self.assertEqual(detail['regions'], [])
+        self.assertNotIn('annotationHistory', detail)
+
     def test_associated_false_still_preserves_exact_original(self):
         ID, detail, content = self.registered(associated=False)
         self.assertEqual(detail['features'], [])
