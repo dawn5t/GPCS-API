@@ -18,7 +18,7 @@ from model.part.Part import BasePart
 from model.part.PartRepository import BasePartRepository
 from model.part.Functionality import RbsFunctionality
 from model.part.Sequence import PartSequence
-from service import part, originals
+from service import part, originals, exporting
 from service.file import parseUploadedFiles, getFileFormat, removeTempFiles
 from storage.originals import OriginalFileStore, OriginalFileError
 from annotations_fixture import make_upload_dataset
@@ -36,10 +36,12 @@ class AnnotationOriginalHTTPTests(unittest.TestCase):
         @app.middleware('http')
         async def context(request: Request, call_next):
             request.state.context = SimpleNamespace(config=lambda: self.config,
-                allowCommand=lambda: self.allowed, currentLocale=lambda: 'en')
+                allowCommand=lambda: self.allowed, currentLocale=lambda: 'en',
+                exportingNamespace=lambda: 'https://example.org/synthetic')
             return await call_next(request)
         app.include_router(part.router)
         app.include_router(originals.router)
+        app.include_router(exporting.router)
         self.client = self.enterContext(TestClient(app, raise_server_exceptions=False))
 
     def upload(self, suffix='.gb', associated=True, content=None, **options):
@@ -124,6 +126,47 @@ class AnnotationOriginalHTTPTests(unittest.TestCase):
         self.assertEqual(detail['sourceFiles'], [])
         self.assertEqual(detail['regions'], [])
         self.assertNotIn('annotationHistory', detail)
+
+    def test_core_annotation_edits_preserve_http_arrays_export_and_original(self):
+        from rdflib import Graph
+        from rdflib.namespace import DCTERMS
+        from external.SBOL import SBOL
+
+        for suffix in ('.gbk', '.dna'):
+            with self.subTest(suffix=suffix):
+                ID, before, original = self.registered(suffix=suffix, compound=True, reverse=True)
+                repository = BasePartRepository(PartDB(self.config.staticResource))
+                stored = repository.retrieveByID(ID)
+                target = next(f for f in stored.sequence.features if len(f['segments']) == 2)
+                stored.sequence.editAnnotation(target['id'], label='edited fixture')
+                stored.sequence.removeAnnotation(before['features'][0]['id'])
+                repository.deposit(stored)
+
+                response = self.client.get(f'/part/detail/{ID}')
+                self.assertEqual(response.status_code, 200, response.text)
+                detail = response.json()
+                self.assertIsInstance(detail['regions'], list)
+                self.assertIsInstance(detail['features'], list)
+                self.assertNotIn('annotationHistory', detail)
+                self.assertEqual(detail['sourceFiles'], before['sourceFiles'])
+                self.assertEqual([r for r in detail['regions'] if r['annotation'] == 'edited fixture'],
+                                 [dict(start=55, stop=58, annotation='edited fixture'),
+                                  dict(start=20, stop=25, annotation='edited fixture')])
+                retained = next(f for f in detail['features'] if f['id'] == target['id'])
+                self.assertEqual(retained['source'], target['source'])
+                self.assertEqual(retained['strand'], target['strand'])
+                uploadID = detail['sourceFiles'][0]['uploadID']
+                download = self.client.get(f'/part/{ID}/originals/{uploadID}/download')
+                self.assertEqual(download.status_code, 200)
+                self.assertEqual(download.content, original)
+                response = self.client.post('/export/part', json={'IDs': [ID], 'format': 'turtle'})
+                self.assertEqual(response.status_code, 200, response.text)
+                graph = Graph().parse(data=response.json()['content'], format='turtle')
+                labels = [str(text) for text in graph.objects(None, DCTERMS.description)]
+                self.assertEqual(labels.count('edited fixture'), 2)
+                self.assertNotIn(before['features'][0]['label'], labels)
+                self.assertEqual(len(list(graph.triples((None, SBOL['hasLocation'], None)))),
+                                 len(detail['regions']))
 
     def test_associated_false_still_preserves_exact_original(self):
         ID, detail, content = self.registered(associated=False)
