@@ -9,13 +9,10 @@ from fastapi import APIRouter, Request, HTTPException, UploadFile
 from application.maintenance.RelationshipBatch import relationshipBatch
 from pydantic import BaseModel, Json, Field
 import logging
-from math import isfinite
 from storage.originals import OriginalFileStore, OriginalFileError
 from application.query.Filter import QueryFilter
 from application.query.Pagination import PaginationOption
 from application.query.Part import PartQuery
-from application.query.StrengthDisplay import measurementIdentity, resolveStrengthDisplayDefault
-from typing import Literal
 from application.registration.Part import PartRegistration,PartFileRegistration
 from application.command.Part import PartCommand
 from .file import \
@@ -24,7 +21,8 @@ from .file import \
 from .filter import FilterParser
 from .relationship_write import runRelationshipWrite
 from .localization import Translation
-from .measure import Measure
+from .part_strength import (PartProperty, StrengthSummary, StrengthDisplayDefault,
+                            strengthData as _strengthData)
 from .metadata import \
     MetadataEntry, MetadataSpecification, getRegistrationMetadataSpecs, \
     getUpdatingMetadataSpecs, parseMetadata
@@ -33,21 +31,6 @@ from .reference import Reference, getQueryReference, getUpdatingReference
 
 
 router = APIRouter(prefix = '/part', tags = ['part'])
-
-class PartProperty(BaseModel):
-    measure: Measure
-    environment: list[Measure] = []
-    referenceID: int | None = None
-    calibrationID: int | None = None
-    measurementID: str | None = None
-    measurementIdentityScope: Literal['content'] | None = None
-    displayEligible: bool | None = None
-
-class StrengthSummary(BaseModel):
-    version: Literal[1] = 1
-    reason: Literal['display-default', 'first-valid-default', 'no-valid-measurements',
-                    'default-unavailable', 'default-ambiguous']
-    measurement: PartProperty | None = None
 
 class Part(BaseModel):
     ID: int
@@ -60,12 +43,6 @@ class PartRegion(BaseModel):
     start: int
     stop: int
     annotation: str
-
-class StrengthDisplayDefault(BaseModel):
-    version: Literal[1] = 1
-    status: Literal['selected', 'unconfigured', 'missing', 'ambiguous', 'invalid'] = 'unconfigured'
-    ruleID: str | None = None
-    measurementID: str | None = None
 
 class PartDetail(Part):
     strengthDisplayDefault: StrengthDisplayDefault = Field(default_factory=StrengthDisplayDefault)
@@ -104,68 +81,6 @@ class UpdateOption(BaseModel):
     ID: int
     metadata: list[MetadataEntry]
     references: list[Reference] = []
-
-def _strengthData(config, result):
-    """Serialize once and select a coherent measurement for list and detail."""
-    uniquePropertyNames = set(X.name for X in result.properties)
-    properties = {name:
-                  [PartProperty(name = X.name,
-                                measure = Measure.fromModel(X.property),
-                                environment = [Measure(name = Y.name,
-                                                       value = Y.value,
-                                                       unit = Y.unit)
-                                               for Y in X.environment],
-                                referenceID = X.referenceID,
-                                calibrationID = X.calibrationID)
-                   for X in result.properties if X.name == name]
-                  for name in uniquePropertyNames}
-    strengthRecords = []
-    eligible = []
-    for source, property in zip(
-            (item for item in result.properties if item.name == 'strength'),
-            properties.get('strength', [])):
-        property.displayEligible = False
-        rawValue = source.property.value
-        if (type(rawValue) not in (int, float)
-                or (type(rawValue) is float and not isfinite(rawValue))):
-            # Keep legacy response serialization, but never identify/select
-            # a bool or nonnumeric value after that serialization coerces it.
-            continue
-        if any(type(condition.value) is bool for condition in source.environment):
-            # Environment booleans must not become numeric matching conditions.
-            continue
-        record = property.model_dump(exclude={'measurementID', 'measurementIdentityScope', 'displayEligible'})
-        for key in ('methodID', 'provenance'):
-            if hasattr(source, key):
-                record[key] = getattr(source, key)
-        try:
-            property.measurementID = measurementIdentity(result.ID, record)
-            property.measurementIdentityScope = 'content'
-        except (TypeError, ValueError, RecursionError):
-            # Unsupported optional provenance must not break an existing detail.
-            pass
-        property.displayEligible = True
-        eligible.append(property)
-        strengthRecords.append(record)
-    strengthDisplayDefault = resolveStrengthDisplayDefault(
-        config.staticResource.staticPath, result.ID, result.name,
-        result.sequence.sequence, strengthRecords)
-    status = strengthDisplayDefault['status']
-    measurement = None
-    if status == 'selected':
-        matches = [item for item in eligible
-                   if item.measurementID == strengthDisplayDefault['measurementID']]
-        if len(matches) == 1:
-            measurement, reason = matches[0], 'display-default'
-        else:
-            reason = 'default-ambiguous' if len(matches) > 1 else 'default-unavailable'
-    elif status == 'unconfigured':
-        measurement = next(iter(eligible), None)
-        reason = 'first-valid-default' if measurement is not None else 'no-valid-measurements'
-    else:
-        reason = 'default-ambiguous' if status == 'ambiguous' else 'default-unavailable'
-    return properties, strengthDisplayDefault, StrengthSummary(reason=reason, measurement=measurement)
-
 
 @router.get('/view')
 async def view(request: Request, pageIndex: int = 1, pageSize: int = 100,

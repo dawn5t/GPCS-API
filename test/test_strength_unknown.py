@@ -1,5 +1,8 @@
 """Unknown measurements remain readable through the real part HTTP routes."""
 import tempfile
+import hashlib
+import json
+from pathlib import Path
 import unittest
 from types import SimpleNamespace
 
@@ -69,6 +72,44 @@ class UnknownStrengthHTTPTests(unittest.TestCase):
         self.assertFalse(records[0]['displayEligible'])
         self.assertIsNone(records[0]['measurementID'])
         self.assertEqual(body['strengthSummary']['measurement']['measure']['value'], 0)
+
+    def test_configured_and_failed_defaults_agree_between_real_list_and_detail(self):
+        self.save([None, 0, 2])
+        rule = {'id': 'synthetic', 'enabled': True,
+                'part': {'ID': 8, 'name': 'Unknown strength fixture',
+                         'sequenceSha256': hashlib.sha256(b'ATCG').hexdigest()},
+                'match': {'unit': 'AU', 'referenceID': None,
+                          'environment': [{'name': 'time', 'value': 2, 'unit': 'h'}]}}
+        path = Path(self.config.staticResource.staticPath) / 'strength-display.json'
+        for state, reason, value in [('valid', 'display-default', 2),
+                                     ('missing', 'default-unavailable', None),
+                                     ('ambiguous', 'default-ambiguous', None),
+                                     ('invalid', 'default-unavailable', None),
+                                     ('disabled', 'first-valid-default', 0)]:
+            with self.subTest(state=state):
+                current = json.loads(json.dumps(rule))
+                if state == 'missing':
+                    current['part']['name'] = 'changed name'
+                if state == 'disabled':
+                    current['enabled'] = False
+                rules = [current]
+                if state == 'ambiguous':
+                    other = json.loads(json.dumps(rule))
+                    other['id'] = 'another'
+                    rules.append(other)
+                payload = '{bad' if state == 'invalid' else json.dumps({'version': 1, 'rules': rules})
+                path.write_text(payload, encoding='utf-8')
+                summaries = []
+                for url in ['/part/view?pageSize=20', '/part/detail/8']:
+                    response = self.client.get(url)
+                    self.assertEqual(response.status_code, 200, response.text)
+                    body = response.json()
+                    summaries.append((body['items'][0] if 'items' in body else body)['strengthSummary'])
+                self.assertEqual(summaries[0], summaries[1])
+                self.assertEqual(summaries[0]['reason'], reason)
+                measurement = summaries[0]['measurement']
+                self.assertEqual(measurement['measure']['value'] if measurement else None, value)
+                self.assertEqual(path.read_text(encoding='utf-8'), payload)
 
     def test_all_unknown_measurements_return_explicit_empty_summary(self):
         self.save([None])
