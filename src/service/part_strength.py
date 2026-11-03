@@ -2,7 +2,7 @@
 from math import isfinite
 from typing import Literal
 from pydantic import BaseModel
-from application.query.StrengthDisplay import selectStrengthMeasurement
+from application.query.StrengthDisplay import StrengthDisplayPreferences
 from .measure import Measure
 
 
@@ -27,7 +27,7 @@ class StrengthDisplayDefault(BaseModel):
     ruleID: str | None = None
     measurementID: str | None = None
 
-def strengthData(config, result):
+def strengthData(config, result, preferences: StrengthDisplayPreferences | None = None):
     """Serialize once and select a coherent measurement for list and detail."""
     uniquePropertyNames = set(X.name for X in result.properties)
     properties = {name:
@@ -63,9 +63,10 @@ def strengthData(config, result):
         property.displayEligible = True
         eligible.append(property)
         strengthRecords.append(record)
-    selection = selectStrengthMeasurement(
-        config.staticResource.staticPath, result.ID, result.name,
-        result.sequence.sequence, strengthRecords)
+    if preferences is None:
+        preferences = StrengthDisplayPreferences(config.staticResource.staticPath)
+    selection = preferences.select(
+        result.ID, result.name, result.sequence.sequence, strengthRecords)
     for property, identity in zip(eligible, selection.measurementIDs):
         property.measurementID = identity
         property.measurementIdentityScope = 'content' if identity is not None else None

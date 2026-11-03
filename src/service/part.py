@@ -13,6 +13,7 @@ from workflows.part_registration import registerPartFiles
 from application.query.Filter import QueryFilter
 from application.query.Pagination import PaginationOption
 from application.query.Part import PartQuery
+from application.query.StrengthDisplay import StrengthDisplayPreferences
 from application.registration.Part import PartRegistration,PartFileRegistration
 from application.command.Part import PartCommand
 from .file import \
@@ -102,9 +103,11 @@ async def view(request: Request, pageIndex: int = 1, pageSize: int = 100,
     if not result.successful:
         return ViewResult()
 
+    preferences = (StrengthDisplayPreferences(config.staticResource.staticPath)
+                   if result.IDs else None)
     parts = [Part(ID = ID, functionality = functionality,
                   name = name, sequence = sequence,
-                  strengthSummary = _strengthData(config, strength)[2])
+                  strengthSummary = _strengthData(config, strength, preferences)[2])
              for ID, functionality, name, sequence, strength in
                  zip(result.IDs, result.functionalities, result.names,
                      result.sequences, result.strengthDetails)]
