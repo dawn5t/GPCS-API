@@ -289,6 +289,24 @@ class AnnotationOriginalHTTPTests(unittest.TestCase):
         self.assertEqual(records[0]['status'], 'failed')
         self.assertEqual(self.client.get(f"/part/1/originals/{records[0]['uploadID']}/download").status_code, 404)
 
+    def test_failed_second_upload_preserves_existing_part_and_original(self):
+        ID, before, original = self.registered()
+        source = before['sourceFiles'][0]
+        repository = BasePartRepository(PartDB(self.config.staticResource))
+        saved = repository.retrieveByID(ID).sequence.toDict()
+        with patch.object(OriginalFileStore, 'link', side_effect=OriginalFileError('link failed')):
+            response, _ = self.upload()
+        self.assertEqual(response.status_code, 503, response.text)
+        self.assertEqual(repository.count(), 1)
+        self.assertEqual(repository.retrieveByID(ID).sequence.toDict(), saved)
+        download = self.client.get(f"/part/{ID}/originals/{source['uploadID']}/download")
+        self.assertEqual(download.status_code, 200)
+        self.assertEqual(download.content, original)
+        store = OriginalFileStore(self.config)
+        records = [store.get(path.stem) for path in store.records.glob('*.json')]
+        self.assertEqual(sorted(record['status'] for record in records), ['failed', 'linked'])
+        self.assertEqual(store.get(source['uploadID'])['partID'], ID)
+
     def test_partially_linked_record_failure_is_failed_and_part_rolled_back(self):
         original = OriginalFileStore.link
         def linkThenFail(store, uploadID, partID):
