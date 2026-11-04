@@ -1,4 +1,5 @@
 """Repository -> persisted index -> real HTTP query integration in temporary datasets."""
+import sqlite3
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -30,6 +31,24 @@ class RelationshipIntegrationTests(unittest.TestCase):
         self.app.include_router(router)
         self.client = TestClient(self.app)
         self.addCleanup(self.client.close)
+
+    def test_unsupported_coordination_mode_returns_503_without_automatic_conversion(self):
+        index = RelationshipIndex(self.config.staticResource)
+        connection = sqlite3.connect(index.lockFile)
+        try:
+            self.assertEqual(connection.execute('PRAGMA journal_mode=WAL').fetchone()[0], 'wal')
+        finally:
+            connection.close()
+        response = self.client.get('/part/3/relationships')
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()['detail'], {'code': 'RELATIONSHIP_INDEX_UNAVAILABLE'})
+        connection = sqlite3.connect(index.lockFile)
+        try:
+            self.assertEqual(connection.execute('PRAGMA journal_mode').fetchone()[0], 'wal')
+            connection.execute('PRAGMA journal_mode=DELETE')
+        finally:
+            connection.close()
+        self.assertEqual(self.client.get('/part/3/relationships').status_code, 200)
 
     def test_real_index_page_counts_exclusions_and_nested_structure(self):
         first = self.client.get('/part/3/relationships?pageSize=10').json()
