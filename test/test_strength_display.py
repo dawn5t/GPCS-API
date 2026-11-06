@@ -66,7 +66,7 @@ class StrengthDisplayHTTPTests(unittest.TestCase):
         self.assertEqual(record['calibrationID'], 14)
         self.assertIsNone(record['referenceID'])
         self.assertEqual(record['measurementIdentityScope'], 'content')
-        self.assertTrue(record['measurementID'].startswith('content-v1:'))
+        self.assertRegex(record['measurementID'], r'^[0-9a-f]{64}$')
         self.assertEqual(body['strengthDisplayDefault'], {'version': 1, 'status': 'selected',
             'ruleID': 'example-display', 'measurementID': record['measurementID']})
         self.assertEqual(body['sequence'], 'ATGC')
@@ -176,7 +176,7 @@ class StrengthDisplayHTTPTests(unittest.TestCase):
 
     def page(self, suffix=''):
         page = SimpleNamespace(successful=True, IDs=[8], functionalities=['RBS'],
-            names=['example'], sequences=['TG'], strengthDetails=[self.result],
+            names=['example'], sequences=['TG'], propertyDetails=[self.result],
             pagination=SimpleNamespace(pageCount=1, pageIndex=0, itemCount=1, start=0, stop=1))
         self.query.return_value.view.return_value = page
         self.query.return_value.viewByProperty.return_value = page

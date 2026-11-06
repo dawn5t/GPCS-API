@@ -12,6 +12,7 @@ from application.maintenance.RebuildRelationships import rebuildRelationships
 from relationship_fixture import make_dataset
 from infrastructure.database.StaticResource import BaseStaticResource
 from infrastructure.file.Metafile import BaseMetafile
+from model.relationship.Maintenance import createRelationshipIndex
 from infrastructure.relationship.Index import RelationshipIndex
 
 
@@ -33,7 +34,7 @@ class RelationshipIntegrationTests(unittest.TestCase):
         self.addCleanup(self.client.close)
 
     def test_unsupported_coordination_mode_returns_503_without_automatic_conversion(self):
-        index = RelationshipIndex(self.config.staticResource)
+        index = createRelationshipIndex(self.config.staticResource)
         connection = sqlite3.connect(index.lockFile)
         try:
             self.assertEqual(connection.execute('PRAGMA journal_mode=WAL').fetchone()[0], 'wal')

@@ -16,9 +16,19 @@ python -m cli.rebuild_relationships --static-path /path/to/dataset
 
 运行环境需能导入 Core 的 src，路径填写实际数据集的 `config.staticResource.staticPath`。索引重建和序列标注的详细用法，分别见 Core 的 `docs/deployment.md`、`docs/sequence-annotations.md`。
 
+## 接口与数据兼容
+
+Core 列表查询已改用通用 propertyDetails。API 从其中提取默认强度，列表 strengthSummary 和详情 strengthDisplayDefault 继续承担页面展示用途。
+
+详情响应移除 featuresVersion、sequenceSha256 和持久化 feature.id。网页需要按当前响应的位置生成标注选择 key，并在数据刷新时清除旧选择。measurementID 移除 content-v1: 前缀，保存过旧标识的外部程序需重新读取。
+
+旧序列文件在读取时转换，显式保存时写入新格式。旧摘要失配的标注保留为 stale，历史内容及原件来源保留。未知版本、损坏 JSON 或不合法的标注结构返回 422，需先核对源记录。Python 标注编辑改为 index 和 expectedFeature 参数，详见 Core 的 docs/sequence-annotations.md。
+
 ## 原件目录与备份
 
 `ORIGINAL_FILES_ROOT` 应位于静态数据目录之外，不作为静态目录公开。保留默认值 None 时，归档放在各数据集同级的 `.gpcs-originals` 下；也可指定独立的私有目录。
+
+配置通过 `src/context/manager.py` 从 settings.ORIGINAL_FILES_ROOT 传入 Core 的 BaseServiceConfig.originalResourcePath，实际由 API `src/storage/originals.py` 的 OriginalFileStore 选择归档位置。该字段在每个请求的数据集配置中传递，供原件存储读取。
 
 备份整个归档根目录，包含各数据集下的 `objects` 原件内容和 `uploads` 上传记录，而不只是其中一类。数据集中的来源关联也要一并备份。归档按数据集绝对路径区分，恢复时应保持原路径；迁移数据路径不能只复制原件目录，需另行安排关联迁移。
 

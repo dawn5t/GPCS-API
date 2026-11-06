@@ -8,6 +8,7 @@ from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from application.maintenance.RebuildRelationships import rebuildRelationships
 from infrastructure.database.StaticResource import BaseStaticResource, TemplateDB
+from model.relationship.Maintenance import createRelationshipIndex
 from infrastructure.relationship.Index import RelationshipIndex
 from model.template.Template import BaseTemplate
 from model.template.TemplateRepository import BaseTemplateRepository
@@ -58,7 +59,7 @@ class RelationshipImportTests(unittest.TestCase):
         before = self.client.get('/part/3/relationships').json()['indexVersion']
         # Transport finishes before the batch starts writing: the current index stays readable.
         def get_item(ID):
-            self.assertEqual(RelationshipIndex(self.config.staticResource).view(
+            self.assertEqual(createRelationshipIndex(self.config.staticResource).view(
                 'part', 3, 'direct-records')['indexVersion'], before)
             return self.item('Imported ' + ID)
 

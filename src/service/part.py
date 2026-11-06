@@ -13,6 +13,7 @@ from workflows.part_registration import registerPartFiles
 from application.query.Filter import QueryFilter
 from application.query.Pagination import PaginationOption
 from application.query.Part import PartQuery
+from infrastructure.file.Annotations import UnsupportedSequenceData
 from application.query.StrengthDisplay import StrengthDisplayPreferences
 from application.registration.Part import PartRegistration,PartFileRegistration
 from application.command.Part import PartCommand
@@ -54,10 +55,8 @@ class PartDetail(Part):
     regions: list[PartRegion] = []
     properties: dict[str, list[PartProperty]] = {}
     references: list[Reference] = []
-    featuresVersion: int = 1
     features: list[dict] = []
     featureCoordinateSystem: str = 'zero-based-half-open'
-    sequenceSha256: str = ''
     sourceFiles: list[dict] = []
 
 class PartProperties(BaseModel):
@@ -93,13 +92,16 @@ async def view(request: Request, pageIndex: int = 1, pageSize: int = 100,
                     for X in FilterParser.parseString(filter)]
     propertyFilters = [QueryFilter(X.name, X.operator, X.value)
                        for X in FilterParser.parseString(propertyFilter)]
-    if len(propertyFilters) > 0:
-        result = service.viewByProperty(propertyFilters, basicFilters,
-                                        PaginationOption(pageIndex - 1,
-                                                         pageSize))
-    else:
-        result = service.view(basicFilters,
-                              PaginationOption(pageIndex - 1, pageSize))
+    try:
+        if len(propertyFilters) > 0:
+            result = service.viewByProperty(propertyFilters, basicFilters,
+                                            PaginationOption(pageIndex - 1,
+                                                             pageSize))
+        else:
+            result = service.view(basicFilters,
+                                  PaginationOption(pageIndex - 1, pageSize))
+    except UnsupportedSequenceData as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
     if not result.successful:
         return ViewResult()
 
@@ -110,7 +112,7 @@ async def view(request: Request, pageIndex: int = 1, pageSize: int = 100,
                   strengthSummary = _strengthData(config, strength, preferences)[2])
              for ID, functionality, name, sequence, strength in
                  zip(result.IDs, result.functionalities, result.names,
-                     result.sequences, result.strengthDetails)]
+                     result.sequences, result.propertyDetails)]
     pagination = PaginationResult(pageCount = result.pagination.pageCount,
                                   pageIndex = result.pagination.pageIndex + 1,
                                   itemCount = result.pagination.itemCount,
@@ -126,7 +128,10 @@ async def viewDetail(request: Request, ID: int) -> PartDetail:
     if not service.exists(ID):
         raise HTTPException(status_code = 404)
 
-    result = service.viewDetail(ID)
+    try:
+        result = service.viewDetail(ID)
+    except UnsupportedSequenceData as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
     properties, strengthDisplayDefault, strengthSummary = _strengthData(config, result)
     regions = [PartRegion(start = X.start, stop = X.stop, 
                           annotation = X.annotation) 
@@ -142,10 +147,8 @@ async def viewDetail(request: Request, ID: int) -> PartDetail:
                       references = references,
                       strengthDisplayDefault=strengthDisplayDefault,
                       strengthSummary=strengthSummary,
-                      featuresVersion=result.sequence.featuresVersion,
                       features=result.sequence.features,
                       featureCoordinateSystem=result.sequence.featureCoordinateSystem,
-                      sequenceSha256=result.sequence.sequenceSha256,
                       sourceFiles=result.sequence.sourceFiles)
 
 @router.get('/viewProperties/{ID}')

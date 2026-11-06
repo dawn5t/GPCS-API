@@ -69,9 +69,9 @@ class AnnotationOriginalHTTPTests(unittest.TestCase):
         for suffix in ('.gb', '.GBK', '.DNA'):
             with self.subTest(suffix=suffix):
                 ID, detail, content = self.registered(suffix=suffix)
-                self.assertEqual(detail['featuresVersion'], 1)
+                self.assertNotIn('featuresVersion', detail)
                 self.assertEqual(detail['featureCoordinateSystem'], 'zero-based-half-open')
-                self.assertEqual(detail['sequenceSha256'], hashlib.sha256(detail['sequence'].encode()).hexdigest())
+                self.assertNotIn('sequenceSha256', detail)
                 self.assertTrue(any(feature['label'] == 'SD1' for feature in detail['features']))
                 self.assertTrue(any(feature['strand'] == -1 for feature in detail['features']))
                 listing = self.client.get(f'/part/{ID}/originals')
@@ -119,9 +119,9 @@ class AnnotationOriginalHTTPTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200, response.text)
         detail = response.json()
-        self.assertEqual(detail['featuresVersion'], 1)
+        self.assertNotIn('featuresVersion', detail)
         self.assertEqual(detail['featureCoordinateSystem'], 'zero-based-half-open')
-        self.assertEqual(detail['sequenceSha256'], hashlib.sha256(b'ATCG').hexdigest())
+        self.assertNotIn('sequenceSha256', detail)
         self.assertEqual(detail['features'], [])
         self.assertEqual(detail['sourceFiles'], [])
         self.assertEqual(detail['regions'], [])
@@ -138,8 +138,8 @@ class AnnotationOriginalHTTPTests(unittest.TestCase):
                 repository = BasePartRepository(PartDB(self.config.staticResource))
                 stored = repository.retrieveByID(ID)
                 target = next(f for f in stored.sequence.features if len(f['segments']) == 2)
-                stored.sequence.editAnnotation(target['id'], label='edited fixture')
-                stored.sequence.removeAnnotation(before['features'][0]['id'])
+                stored.sequence.editAnnotation(stored.sequence.features.index(target), expectedFeature=target.copy(), label='edited fixture')
+                stored.sequence.removeAnnotation(0, expectedFeature=before['features'][0])
                 repository.deposit(stored)
 
                 response = self.client.get(f'/part/detail/{ID}')
@@ -152,7 +152,7 @@ class AnnotationOriginalHTTPTests(unittest.TestCase):
                 self.assertEqual([r for r in detail['regions'] if r['annotation'] == 'edited fixture'],
                                  [dict(start=55, stop=58, annotation='edited fixture'),
                                   dict(start=20, stop=25, annotation='edited fixture')])
-                retained = next(f for f in detail['features'] if f['id'] == target['id'])
+                retained = next(f for f in detail['features'] if f['label'] == 'edited fixture')
                 self.assertEqual(retained['source'], target['source'])
                 self.assertEqual(retained['strand'], target['strand'])
                 uploadID = detail['sourceFiles'][0]['uploadID']
@@ -190,7 +190,7 @@ class AnnotationOriginalHTTPTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         after = self.client.get(f'/part/detail/{ID}').json()
         self.assertTrue(all(feature['status'] == 'stale' for feature in after['features']))
-        self.assertNotEqual(after['sequenceSha256'], before['sequenceSha256'])
+        self.assertNotEqual(after['sequence'], before['sequence'])
         self.assertEqual(after['sourceFiles'], before['sourceFiles'])
         record = self.client.get(f'/part/{ID}/originals').json()['items'][0]
         self.assertEqual(self.client.get(f"/part/{ID}/originals/{record['uploadID']}/download").content, content)
@@ -383,6 +383,34 @@ class AnnotationOriginalHTTPTests(unittest.TestCase):
         spec = next(item for item in response.json()['fileFormats'] if item['name'] == 'Genbank')
         self.assertEqual(spec['defaultSuffixes'], ['.gb'])
         self.assertEqual(spec['acceptedSuffixes'], [['.gb', '.gbk']])
+
+
+    def test_unsupported_annotation_document_reports_readable_error(self):
+        ID, _, _ = self.registered()
+        path = Path(self.config.staticResource.staticPath) / 'part' / str(ID) / 'sequence.json'
+        data = json.loads(path.read_text(encoding='utf-8'))
+        data['featuresVersion'] = 2
+        content = json.dumps(data)
+        path.write_text(content, encoding='utf-8')
+        for url in (f'/part/detail/{ID}', '/part/view', '/part/view?propertyFilter=strength>0'):
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 422, response.text)
+            self.assertIn('Unsupported stored annotation version', response.json()['detail'])
+        self.assertEqual(path.read_text(encoding='utf-8'), content)
+
+    def test_legacy_binding_mismatch_is_reported_as_stale(self):
+        ID, _, _ = self.registered()
+        path = Path(self.config.staticResource.staticPath) / 'part' / str(ID) / 'sequence.json'
+        data = json.loads(path.read_text(encoding='utf-8'))
+        data['featuresVersion'] = 1
+        data['features'][0].update(id='old-uuid', sequenceSha256='old-sequence')
+        path.write_text(json.dumps(data), encoding='utf-8')
+        response = self.client.get(f'/part/detail/{ID}')
+        self.assertEqual(response.status_code, 200, response.text)
+        feature = response.json()['features'][0]
+        self.assertEqual(feature['status'], 'stale')
+        self.assertNotIn('id', feature)
+        self.assertNotIn('sequenceSha256', feature)
 
 
 class GenericMultipartTests(unittest.TestCase):
