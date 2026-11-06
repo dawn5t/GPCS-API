@@ -30,13 +30,15 @@ class AnnotationOriginalHTTPTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        self.config = make_upload_dataset(self.root / 'dataset', self.root / 'private')
+        self.config = make_upload_dataset(self.root / 'dataset')
+        self.originalRoot = self.root / 'private'
         self.allowed = True
         app = FastAPI()
         @app.middleware('http')
         async def context(request: Request, call_next):
             request.state.context = SimpleNamespace(config=lambda: self.config,
                 allowCommand=lambda: self.allowed, currentLocale=lambda: 'en',
+                originalFilesRoot=lambda: self.originalRoot,
                 exportingNamespace=lambda: 'https://example.org/synthetic')
             return await call_next(request)
         app.include_router(part.router)
@@ -64,6 +66,17 @@ class AnnotationOriginalHTTPTests(unittest.TestCase):
         detail = self.client.get(f'/part/detail/{ID}')
         self.assertEqual(detail.status_code, 200, detail.text)
         return ID, detail.json(), content
+
+    def test_existing_original_uses_api_root_with_plain_core_config(self):
+        ID, detail, content = self.registered()
+        uploadID = detail['sourceFiles'][0]['uploadID']
+        self.config = BaseServiceConfig(staticResourcePath=self.config.staticResource.staticPath)
+        listing = self.client.get(f'/part/{ID}/originals')
+        self.assertEqual(listing.status_code, 200, listing.text)
+        self.assertEqual([item['uploadID'] for item in listing.json()['items']], [uploadID])
+        response = self.client.get(f'/part/{ID}/originals/{uploadID}/download')
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.content, content)
 
     def test_gb_gbk_dna_case_insensitive_exact_download_and_headers(self):
         for suffix in ('.gb', '.GBK', '.DNA'):
@@ -202,13 +215,13 @@ class AnnotationOriginalHTTPTests(unittest.TestCase):
         b = self.client.get(f'/part/{second}/originals').json()['items'][0]
         self.assertNotEqual(a['uploadID'], b['uploadID'])
         self.assertEqual(a['sha256'], b['sha256'])
-        self.assertEqual(len(list(OriginalFileStore(self.config).objects.iterdir())), 1)
+        self.assertEqual(len(list(OriginalFileStore(self.config.staticResource.staticPath, self.originalRoot).objects.iterdir())), 1)
         self.assertEqual(self.client.get(f"/part/{first}/originals/{b['uploadID']}/download").status_code, 404)
 
     def test_corrupt_blob_is_never_downloaded(self):
         ID, detail, _ = self.registered()
         source = detail['sourceFiles'][0]
-        (OriginalFileStore(self.config).objects / source['sha256']).write_bytes(b'corrupt')
+        (OriginalFileStore(self.config.staticResource.staticPath, self.originalRoot).objects / source['sha256']).write_bytes(b'corrupt')
         self.assertEqual(self.client.get(f"/part/{ID}/originals/{source['uploadID']}/download").status_code, 503)
 
     def test_unlinked_wrong_part_id_reuse_and_copied_dataset_denied(self):
@@ -224,13 +237,13 @@ class AnnotationOriginalHTTPTests(unittest.TestCase):
         # Even exact sourceFiles JSON and copied private records belong to a different dataset.
         second = self.root / 'copied'
         shutil.copytree(self.config.staticResource.staticPath, second)
-        oldStore = OriginalFileStore(self.config)
-        self.config = BaseServiceConfig(staticResourcePath=str(second), originalResourcePath=str(self.root / 'private'))
+        oldStore = OriginalFileStore(self.config.staticResource.staticPath, self.originalRoot)
+        self.config = BaseServiceConfig(staticResourcePath=str(second))
         secondRepository = BasePartRepository(PartDB(self.config.staticResource))
         item = secondRepository.retrieveByID(ID)
         item.sequence.sourceFiles = detail['sourceFiles']
         secondRepository.deposit(item)
-        newStore = OriginalFileStore(self.config)
+        newStore = OriginalFileStore(self.config.staticResource.staticPath, self.originalRoot)
         shutil.copytree(oldStore.directory, newStore.directory)
         self.assertEqual(self.client.get(f'/part/{ID}/originals/{uploadID}/download').status_code, 503)
 
@@ -242,7 +255,7 @@ class AnnotationOriginalHTTPTests(unittest.TestCase):
         item.sequence.sourceFiles[0]['sha256'] = '0' * 64
         repository.deposit(item)
         self.assertEqual(self.client.get(f'/part/{ID}/originals/{uploadID}/download').status_code, 404)
-        store = OriginalFileStore(self.config)
+        store = OriginalFileStore(self.config.staticResource.staticPath, self.originalRoot)
         for value in ('../secret', '../../objects/anything', 'a' * 64, 'bad', ''):
             with self.assertRaises(OriginalFileError):
                 store.get(value)
@@ -258,13 +271,13 @@ class AnnotationOriginalHTTPTests(unittest.TestCase):
         data = {'fileType': 'Genbank', 'metadata': [{'ID': 1, 'value': 'parent'}, {'ID': 3, 'value': 'RBS'}]}
         response = self.client.post('/part/register', data={'data': json.dumps(data)})
         self.assertEqual(response.status_code, 400)
-        self.assertFalse(OriginalFileStore(self.config).directory.exists())
+        self.assertFalse(OriginalFileStore(self.config.staticResource.staticPath, self.originalRoot).directory.exists())
 
     def test_parse_failure_retains_failed_record_without_part(self):
         response, _ = self.upload(content=b'not genbank')
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()['partID'], 0)
-        store = OriginalFileStore(self.config)
+        store = OriginalFileStore(self.config.staticResource.staticPath, self.originalRoot)
         records = [json.loads(path.read_text()) for path in store.records.glob('*.json')]
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0]['status'], 'failed')
@@ -283,7 +296,7 @@ class AnnotationOriginalHTTPTests(unittest.TestCase):
             response, _ = self.upload()
         self.assertEqual(response.status_code, 503, response.text)
         self.assertEqual(BasePartRepository(PartDB(self.config.staticResource)).count(), 0)
-        store = OriginalFileStore(self.config)
+        store = OriginalFileStore(self.config.staticResource.staticPath, self.originalRoot)
         records = [json.loads(path.read_text()) for path in store.records.glob('*.json')]
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0]['status'], 'failed')
@@ -302,7 +315,7 @@ class AnnotationOriginalHTTPTests(unittest.TestCase):
         download = self.client.get(f"/part/{ID}/originals/{source['uploadID']}/download")
         self.assertEqual(download.status_code, 200)
         self.assertEqual(download.content, original)
-        store = OriginalFileStore(self.config)
+        store = OriginalFileStore(self.config.staticResource.staticPath, self.originalRoot)
         records = [store.get(path.stem) for path in store.records.glob('*.json')]
         self.assertEqual(sorted(record['status'] for record in records), ['failed', 'linked'])
         self.assertEqual(store.get(source['uploadID'])['partID'], ID)
@@ -316,7 +329,7 @@ class AnnotationOriginalHTTPTests(unittest.TestCase):
             response, _ = self.upload()
         self.assertEqual(response.status_code, 503, response.text)
         self.assertEqual(BasePartRepository(PartDB(self.config.staticResource)).count(), 0)
-        store = OriginalFileStore(self.config)
+        store = OriginalFileStore(self.config.staticResource.staticPath, self.originalRoot)
         records = [json.loads(path.read_text()) for path in store.records.glob('*.json')]
         self.assertEqual(records[0]['status'], 'failed')
 
@@ -332,14 +345,14 @@ class AnnotationOriginalHTTPTests(unittest.TestCase):
                 response, _ = self.upload()
         self.assertEqual(response.status_code, 500, response.text)
         self.assertEqual(list(directory.iterdir()), [])
-        store = OriginalFileStore(self.config)
+        store = OriginalFileStore(self.config.staticResource.staticPath, self.originalRoot)
         records = [json.loads(path.read_text()) for path in store.records.glob('*.json')]
         self.assertEqual(records[0]['status'], 'failed')
 
     def test_pending_and_failed_records_cannot_be_downloaded_even_with_source_reference(self):
         filename = self.root / 'original.gb'
         write_genbank(filename)
-        store = OriginalFileStore(self.config)
+        store = OriginalFileStore(self.config.staticResource.staticPath, self.originalRoot)
         record = store.archive(filename, 'original.gb', 'genbank')
         repository = BasePartRepository(PartDB(self.config.staticResource))
         sequence = PartSequence('ACGT', sourceFiles=[dict(uploadID=record['uploadID'],
@@ -370,11 +383,9 @@ class AnnotationOriginalHTTPTests(unittest.TestCase):
 
     def test_storage_root_must_be_private_outside_dataset(self):
         for root in (Path(self.config.staticResource.staticPath), Path(self.config.staticResource.staticPath) / 'public'):
-            config = BaseServiceConfig(staticResourcePath=self.config.staticResource.staticPath, originalResourcePath=str(root))
             with self.assertRaises(OriginalFileError):
-                OriginalFileStore(config)
-        config = BaseServiceConfig(staticResourcePath=self.config.staticResource.staticPath)
-        store = OriginalFileStore(config)
+                OriginalFileStore(self.config.staticResource.staticPath, root)
+        store = OriginalFileStore(self.config.staticResource.staticPath)
         self.assertEqual(store.directory.parent, self.root / '.gpcs-originals')
 
     def test_file_specs_gb_gbk_are_alternatives_in_one_slot(self):

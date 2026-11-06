@@ -106,9 +106,12 @@ class BaseContextManager:
                                  settings.REFERENCE_DATABASE_BASEURL, 
                                  externalTextEncodings = 
                                  settings.FILE_EXTERNAL_ENCODINGS, 
-                                 debugOutput = self.debugging(),
-                                 originalResourcePath = getattr(settings, 'ORIGINAL_FILES_ROOT', None))
+                                 debugOutput = self.debugging())
     
+    def originalFilesRoot(self) -> str | os.PathLike | None:
+        """Return the API's private archive root, or use the dataset default."""
+        return getattr(settings, 'ORIGINAL_FILES_ROOT', None)
+
     def debugging(self) -> bool:
         """
         Get the running mode of the application.

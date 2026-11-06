@@ -28,7 +28,9 @@ Core 列表查询已改用通用 propertyDetails。API 从其中提取默认强�
 
 `ORIGINAL_FILES_ROOT` 应位于静态数据目录之外，不作为静态目录公开。保留默认值 None 时，归档放在各数据集同级的 `.gpcs-originals` 下；也可指定独立的私有目录。
 
-配置通过 `src/context/manager.py` 从 settings.ORIGINAL_FILES_ROOT 传入 Core 的 BaseServiceConfig.originalResourcePath，实际由 API `src/storage/originals.py` 的 OriginalFileStore 选择归档位置。该字段在每个请求的数据集配置中传递，供原件存储读取。
+API 的请求上下文通过 `originalFilesRoot()` 读取 settings.ORIGINAL_FILES_ROOT，上传、原件列表和下载将该值与数据集路径显式传给 OriginalFileStore。原件目录由 API 配置管理。
+
+调用 Python 接口的脚本需将 `BaseServiceConfig(originalResourcePath=...)` 改为在 API 原件存储入口传入目录，即 `OriginalFileStore(staticResourcePath, originalRoot)`。上传流程也可通过 originalRoot 关键字指定目录。使用相同数据集路径和归档根目录时，既有归档及上传关联可继续读取。
 
 备份整个归档根目录，包含各数据集下的 `objects` 原件内容和 `uploads` 上传记录，而不只是其中一类。数据集中的来源关联也要一并备份。归档按数据集绝对路径区分，恢复时应保持原路径；迁移数据路径不能只复制原件目录，需另行安排关联迁移。
 

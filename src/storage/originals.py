@@ -18,10 +18,9 @@ class OriginalFileNotFound(OriginalFileError):
 
 
 class OriginalFileStore:
-    def __init__(self, config):
-        source = Path(config.staticResource.staticPath).resolve()
-        configured = getattr(config, 'originalResourcePath', None)
-        root = Path(configured).resolve() if configured else source.parent / '.gpcs-originals'
+    def __init__(self, staticResourcePath: str | os.PathLike, originalRoot: str | os.PathLike | None = None):
+        source = Path(staticResourcePath).resolve()
+        root = Path(originalRoot).resolve() if originalRoot else source.parent / '.gpcs-originals'
         if root == source or root.is_relative_to(source):
             raise OriginalFileError('Original storage must be outside the static dataset directory.')
         self.dataset = hashlib.sha256(os.path.normcase(str(source)).encode('utf-8')).hexdigest()

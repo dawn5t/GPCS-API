@@ -7,7 +7,8 @@ from storage.originals import OriginalFileStore
 
 
 def registerPartFiles(service: PartFileRegistration, fileType: str,
-                      filenames: list[str], metadata: dict, originalName: str | None = None
+                      filenames: list[str], metadata: dict, originalName: str | None = None,
+                      *, originalRoot=None
                       ) -> SingleRegistrationResult:
     """Borrow validated paths; the caller retains ownership of their cleanup.
 
@@ -17,7 +18,7 @@ def registerPartFiles(service: PartFileRegistration, fileType: str,
     the transport adapter; this workflow neither maps HTTP status nor awaits.
     """
     if fileType in ('Genbank', 'Snapgene'):
-        store = OriginalFileStore(service.config)
+        store = OriginalFileStore(service.config.staticResource.staticPath, originalRoot)
         record = store.archive(filenames[0], originalName,
                                'genbank' if fileType == 'Genbank' else 'snapgene')
         try:

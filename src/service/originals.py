@@ -37,7 +37,7 @@ async def originals(request: Request, response: Response, ID: int):
     config = request.state.context.config()
     try:
         sources = _partSources(config, ID)
-        store = OriginalFileStore(config)
+        store = OriginalFileStore(config.staticResource.staticPath, request.state.context.originalFilesRoot())
         items = []
         seen = set()
         for source in sources:
@@ -62,7 +62,7 @@ async def download(request: Request, ID: int, uploadID: str):
     config = request.state.context.config()
     try:
         sources = _partSources(config, ID)
-        store = OriginalFileStore(config)
+        store = OriginalFileStore(config.staticResource.staticPath, request.state.context.originalFilesRoot())
         record = _linked(store, sources, ID, uploadID)
         _, content = store.download(uploadID, ID)
     except OriginalFileError as error:

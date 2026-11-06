@@ -222,7 +222,8 @@ async def register(request: Request, data: Json[RegistrationOption],
                                         'the uploaded files'))
         try:
             result = registerPartFiles(
-                service, fileType, tempFilenameList, metadata, files[0].filename)
+                service, fileType, tempFilenameList, metadata, files[0].filename,
+                originalRoot=context.originalFilesRoot())
         except OriginalFileError as error:
             raise HTTPException(status_code=503, detail='Original file could not be preserved.') from error
         finally:
