@@ -42,7 +42,7 @@ class StrengthSnapshotHTTPTests(unittest.TestCase):
         return response.json()['items']
 
     def reasons(self, items):
-        return [item['strengthSummary']['reason'] for item in items]
+        return [item['strengthSummary']['selectionOutcome'] for item in items]
 
     def test_page_keeps_snapshot_when_file_changes_during_read(self):
         self.file.write_text(json.dumps({'version': 1, 'rules': []}), encoding='utf-8')

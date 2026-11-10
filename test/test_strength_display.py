@@ -52,10 +52,10 @@ class StrengthDisplayHTTPTests(unittest.TestCase):
         response = self.client.get('/openapi.json')
         self.assertEqual(response.status_code, 200)
         schema = response.json()['components']['schemas']['StrengthSummary']
-        self.assertNotIn('selectionOutcome', schema['properties'])
+        self.assertNotIn('reason', schema['properties'])
         self.assertIn('Default strength selection outcome',
-                      schema['properties']['reason']['description'])
-        self.assertEqual(self.get()['strengthSummary']['reason'], 'first-valid-default')
+                      schema['properties']['selectionOutcome']['description'])
+        self.assertEqual(self.get()['strengthSummary']['selectionOutcome'], 'first-valid-default')
 
     def configure(self):
         (self.root / 'strength-display.json').write_text(json.dumps({'version': 1, 'rules': [self.rule]}), encoding='utf-8')
@@ -213,7 +213,7 @@ class StrengthDisplayHTTPTests(unittest.TestCase):
         for value in [True, False, '1', '']:
             invalid.property.value = value
             summary = self.page()['strengthSummary']
-            self.assertEqual(summary['reason'], 'first-valid-default')
+            self.assertEqual(summary['selectionOutcome'], 'first-valid-default')
             self.assertEqual(summary['measurement']['measure']['value'], 0)
             self.assertTrue(summary['measurement']['displayEligible'])
 
@@ -226,12 +226,12 @@ class StrengthDisplayHTTPTests(unittest.TestCase):
     def test_page_empty_strength_is_explicit(self):
         self.result.properties = []
         self.assertEqual(self.page()['strengthSummary'],
-                         {'version': 1, 'reason': 'no-valid-measurements', 'measurement': None})
+                         {'version': 1, 'selectionOutcome': 'no-valid-measurements', 'measurement': None})
 
     def test_page_invalid_and_missing_defaults_fail_closed(self):
         self.configure()
         self.result.name = 'changed'
-        self.assertEqual(self.page()['strengthSummary']['reason'], 'default-unavailable')
+        self.assertEqual(self.page()['strengthSummary']['selectionOutcome'], 'default-unavailable')
         (self.root / 'strength-display.json').write_text('{bad', encoding='utf-8')
         self.assertIsNone(self.page()['strengthSummary']['measurement'])
 
@@ -239,7 +239,7 @@ class StrengthDisplayHTTPTests(unittest.TestCase):
         self.configure()
         self.result.properties.append(deepcopy(self.strength))
         self.assertEqual(self.page()['strengthSummary'],
-                         {'version': 1, 'reason': 'default-ambiguous', 'measurement': None})
+                         {'version': 1, 'selectionOutcome': 'default-ambiguous', 'measurement': None})
 
 
 if __name__ == '__main__':

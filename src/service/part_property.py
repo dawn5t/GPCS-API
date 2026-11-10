@@ -19,7 +19,6 @@ class StrengthSummary(BaseModel):
     version: Literal[1] = 1
     selectionOutcome: Literal['display-default', 'first-valid-default', 'no-valid-measurements',
                     'default-unavailable', 'default-ambiguous'] = Field(
-        serialization_alias='reason',
         description=('Default strength selection outcome: display-default selects the configured '
                      'measurement; first-valid-default selects the first eligible measurement; '
                      'no-valid-measurements means none are eligible; default-unavailable means '

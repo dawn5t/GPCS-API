@@ -56,7 +56,7 @@ class UnknownStrengthHTTPTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200, response.text)
         summary = response.json()['items'][0]['strengthSummary']
-        self.assertEqual(summary['reason'], 'first-valid-default')
+        self.assertEqual(summary['selectionOutcome'], 'first-valid-default')
         self.assertEqual(summary['measurement']['measure']['value'], 0)
 
 
@@ -106,7 +106,7 @@ class UnknownStrengthHTTPTests(unittest.TestCase):
                     body = response.json()
                     summaries.append((body['items'][0] if 'items' in body else body)['strengthSummary'])
                 self.assertEqual(summaries[0], summaries[1])
-                self.assertEqual(summaries[0]['reason'], reason)
+                self.assertEqual(summaries[0]['selectionOutcome'], reason)
                 measurement = summaries[0]['measurement']
                 self.assertEqual(measurement['measure']['value'] if measurement else None, value)
                 self.assertEqual(path.read_text(encoding='utf-8'), payload)
@@ -121,7 +121,7 @@ class UnknownStrengthHTTPTests(unittest.TestCase):
                 body = response.json()
                 item = body['items'][0] if 'items' in body else body
                 self.assertEqual(item['strengthSummary'], {
-                    'version': 1, 'reason': 'no-valid-measurements', 'measurement': None})
+                    'version': 1, 'selectionOutcome': 'no-valid-measurements', 'measurement': None})
 
 
 if __name__ == '__main__':
