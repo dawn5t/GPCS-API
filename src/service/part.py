@@ -21,9 +21,8 @@ from .file import \
     FileSpecification, TemplateFile, \
     getFileSpecs, getFileTemplates, parseUploadedFiles, removeTempFiles
 from .filter import FilterParser
-from .relationship_write import runRelationshipWrite
 from .localization import Translation
-from .part_strength import (PartProperty, StrengthSummary, StrengthDisplayDefault,
+from .part_property import (PartProperty, StrengthSummary, StrengthDisplayDefault,
                             strengthData as _strengthData)
 from .metadata import \
     MetadataEntry, MetadataSpecification, getRegistrationMetadataSpecs, \
@@ -212,7 +211,8 @@ async def register(request: Request, data: Json[RegistrationOption],
     metadata = parseMetadata(service, data.fileType, data.metadata)
     
     if fileType == 'INPUT':
-        result = runRelationshipWrite(service.config, service.register, metadata)
+        with relationshipBatch(service.config, eager=True):
+            result = service.register(metadata)
     else:
         tempFilenameList = await parseUploadedFiles(service, fileType, files)
         if len(tempFilenameList) != len(files):

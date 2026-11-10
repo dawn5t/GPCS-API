@@ -1,7 +1,7 @@
-"""Part response conversion; default selection is owned by Core."""
+"""Part property responses and Core strength selection adaptation."""
 from math import isfinite
 from typing import Literal
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from application.query.StrengthDisplay import StrengthDisplayPreferences
 from .measure import Measure
 
@@ -17,8 +17,14 @@ class PartProperty(BaseModel):
 
 class StrengthSummary(BaseModel):
     version: Literal[1] = 1
-    reason: Literal['display-default', 'first-valid-default', 'no-valid-measurements',
-                    'default-unavailable', 'default-ambiguous']
+    selectionOutcome: Literal['display-default', 'first-valid-default', 'no-valid-measurements',
+                    'default-unavailable', 'default-ambiguous'] = Field(
+        serialization_alias='reason',
+        description=('Default strength selection outcome: display-default selects the configured '
+                     'measurement; first-valid-default selects the first eligible measurement; '
+                     'no-valid-measurements means none are eligible; default-unavailable means '
+                     'the configured default is invalid or missing; default-ambiguous means '
+                     'it cannot be uniquely selected.'))
     measurement: PartProperty | None = None
 
 class StrengthDisplayDefault(BaseModel):
@@ -72,4 +78,4 @@ def strengthData(config, result, preferences: StrengthDisplayPreferences | None 
         property.measurementIdentityScope = 'content' if identity is not None else None
     measurement = eligible[selection.index] if selection.index is not None else None
     return properties, selection.default, StrengthSummary(
-        reason=selection.reason, measurement=measurement)
+        selectionOutcome=selection.selectionOutcome, measurement=measurement)

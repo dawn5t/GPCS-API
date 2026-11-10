@@ -17,7 +17,6 @@ from .file import \
     FileSpecification, TemplateFile, \
     getFileSpecs, getFileTemplates, parseUploadedFiles, removeTempFiles
 from .filter import FilterParser
-from .relationship_write import runRelationshipWrite
 from .localization import Translation
 from .metadata import \
     MetadataEntry, MetadataSpecification, getRegistrationMetadataSpecs, \
@@ -151,9 +150,9 @@ async def register(request: Request, data: Json[RegistrationOption],
                                   _('An error occurs when processing '
                                     'the uploaded files'))
     
-    result = runRelationshipWrite(
-        service.config, service.registerFileCombination,
-        fileType, tempFilenameList, metadata)
+    with relationshipBatch(service.config, eager=True):
+        result = service.registerFileCombination(
+            fileType, tempFilenameList, metadata)
     
     removeTempFiles(tempFilenameList)
     

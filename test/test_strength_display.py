@@ -48,6 +48,15 @@ class StrengthDisplayHTTPTests(unittest.TestCase):
                      'part': {'ID': 8, 'name': 'example', 'sequenceSha256': self.result.sequence.sequenceSha256},
                      'match': {'unit': 'AU', 'referenceID': None, 'environment': self.environment}}
 
+    def test_openapi_explains_strength_selection_outcome(self):
+        response = self.client.get('/openapi.json')
+        self.assertEqual(response.status_code, 200)
+        schema = response.json()['components']['schemas']['StrengthSummary']
+        self.assertNotIn('selectionOutcome', schema['properties'])
+        self.assertIn('Default strength selection outcome',
+                      schema['properties']['reason']['description'])
+        self.assertEqual(self.get()['strengthSummary']['reason'], 'first-valid-default')
+
     def configure(self):
         (self.root / 'strength-display.json').write_text(json.dumps({'version': 1, 'rules': [self.rule]}), encoding='utf-8')
 

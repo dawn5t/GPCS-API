@@ -45,3 +45,9 @@ API 的请求上下文通过 `originalFilesRoot()` 读取 settings.ORIGINAL_FILE
 ## 已知问题
 
 本地诊断中曾出现约两分钟的响应头等待，根因尚未定位；后续正式验证未复现。此问题仍保留，不作为已解决事项。
+
+## 强度选择接口配套更新
+
+Core 的 StrengthSelection.reason 已改名为 selectionOutcome，表示默认强度的选择结果。直接使用此 Python 属性的脚本需同步更新，API 与 Core 应配套升级。
+
+API 属性响应模块由 service.part_strength 改名为 service.part_property，直接导入旧模块的脚本需更新路径。HTTP 的 strengthSummary.reason 保留原名和取值，通过序列化别名输出，现有 Web 无需修改。OpenAPI 已说明每个结果的含义；这一兼容别名仅用于 HTTP 输出。
