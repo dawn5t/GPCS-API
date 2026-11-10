@@ -6,10 +6,15 @@ Created on Fri Sep 19 20:43:37 2025
 """
 
 from fastapi import APIRouter, Request, HTTPException, UploadFile
-from pydantic import BaseModel, Json
+from application.maintenance.RelationshipBatch import relationshipBatch
+from pydantic import BaseModel, Json, Field
+from storage.originals import OriginalFileError
+from workflows.part_registration import registerPartFiles
 from application.query.Filter import QueryFilter
 from application.query.Pagination import PaginationOption
 from application.query.Part import PartQuery
+from infrastructure.file.Annotations import UnsupportedSequenceData
+from application.query.StrengthDisplay import StrengthDisplayPreferences
 from application.registration.Part import PartRegistration,PartFileRegistration
 from application.command.Part import PartCommand
 from .file import \
@@ -17,7 +22,8 @@ from .file import \
     getFileSpecs, getFileTemplates, parseUploadedFiles, removeTempFiles
 from .filter import FilterParser
 from .localization import Translation
-from .measure import Measure
+from .part_property import (PartProperty, StrengthSummary, StrengthDisplayDefault,
+                            strengthData as _strengthData)
 from .metadata import \
     MetadataEntry, MetadataSpecification, getRegistrationMetadataSpecs, \
     getUpdatingMetadataSpecs, parseMetadata
@@ -32,12 +38,7 @@ class Part(BaseModel):
     functionality: str
     name: str
     sequence: str
-
-class PartProperty(BaseModel):
-    measure: Measure
-    environment: list[Measure] = []
-    referenceID: int | None = None
-    calibrationID: int | None = None
+    strengthSummary: StrengthSummary | None = None
 
 class PartRegion(BaseModel):
     start: int
@@ -45,6 +46,7 @@ class PartRegion(BaseModel):
     annotation: str
 
 class PartDetail(Part):
+    strengthDisplayDefault: StrengthDisplayDefault = Field(default_factory=StrengthDisplayDefault)
     note: str = ''
     startSite: int | None = None
     insertStart: int = 0
@@ -52,6 +54,9 @@ class PartDetail(Part):
     regions: list[PartRegion] = []
     properties: dict[str, list[PartProperty]] = {}
     references: list[Reference] = []
+    features: list[dict] = []
+    featureCoordinateSystem: str = 'zero-based-half-open'
+    sourceFiles: list[dict] = []
 
 class PartProperties(BaseModel):
     names: list[str] = []
@@ -69,7 +74,7 @@ class RegistrationOption(BaseModel):
 
 class RegistrationResult(BaseModel):
     message: str = ''
-    partID: int
+    partID: int = 0
 
 class UpdateOption(BaseModel):
     ID: int
@@ -77,58 +82,56 @@ class UpdateOption(BaseModel):
     references: list[Reference] = []
 
 @router.get('/view')
-async def view(request: Request, pageIndex: int = 1, pageSize: int = 100, 
+async def view(request: Request, pageIndex: int = 1, pageSize: int = 100,
                filter: str = '', propertyFilter: str = '') -> ViewResult:
     config = request.state.context.config()
-    
+
     service = PartQuery(config)
-    basicFilters = [QueryFilter(X.name, X.operator, X.value) 
+    basicFilters = [QueryFilter(X.name, X.operator, X.value)
                     for X in FilterParser.parseString(filter)]
-    propertyFilters = [QueryFilter(X.name, X.operator, X.value) 
+    propertyFilters = [QueryFilter(X.name, X.operator, X.value)
                        for X in FilterParser.parseString(propertyFilter)]
-    if len(propertyFilters) > 0:
-        result = service.viewByProperty(propertyFilters, basicFilters, 
-                                        PaginationOption(pageIndex - 1, 
-                                                         pageSize))
-    else:
-        result = service.view(basicFilters, 
-                              PaginationOption(pageIndex - 1, pageSize))
+    try:
+        if len(propertyFilters) > 0:
+            result = service.viewByProperty(propertyFilters, basicFilters,
+                                            PaginationOption(pageIndex - 1,
+                                                             pageSize))
+        else:
+            result = service.view(basicFilters,
+                                  PaginationOption(pageIndex - 1, pageSize))
+    except UnsupportedSequenceData as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
     if not result.successful:
         return ViewResult()
-    
-    parts = [Part(ID = ID, functionality = functionality, 
-                  name = name, sequence = sequence) 
-             for ID, functionality, name, sequence in 
-                 zip(result.IDs, result.functionalities, result.names, 
-                     result.sequences)]
-    pagination = PaginationResult(pageCount = result.pagination.pageCount, 
-                                  pageIndex = result.pagination.pageIndex + 1, 
-                                  itemCount = result.pagination.itemCount, 
-                                  start = result.pagination.start, 
+
+    preferences = (StrengthDisplayPreferences(config.staticResource.staticPath)
+                   if result.IDs else None)
+    parts = [Part(ID = ID, functionality = functionality,
+                  name = name, sequence = sequence,
+                  strengthSummary = _strengthData(config, strength, preferences)[2])
+             for ID, functionality, name, sequence, strength in
+                 zip(result.IDs, result.functionalities, result.names,
+                     result.sequences, result.propertyDetails)]
+    pagination = PaginationResult(pageCount = result.pagination.pageCount,
+                                  pageIndex = result.pagination.pageIndex + 1,
+                                  itemCount = result.pagination.itemCount,
+                                  start = result.pagination.start,
                                   stop = result.pagination.stop)
     return ViewResult(pagination = pagination, items = parts)
 
 @router.get('/detail/{ID}')
 async def viewDetail(request: Request, ID: int) -> PartDetail:
     config = request.state.context.config()
-    
+
     service = PartQuery(config)
     if not service.exists(ID):
         raise HTTPException(status_code = 404)
-    
-    result = service.viewDetail(ID)
-    uniquePropertyNames = set(X.name for X in result.properties)
-    properties = {name: 
-                  [PartProperty(name = X.name, 
-                                measure = Measure.fromModel(X.property), 
-                                environment = [Measure(name = Y.name, 
-                                                       value = Y.value, 
-                                                       unit = Y.unit) 
-                                               for Y in X.environment], 
-                                referenceID = X.referenceID, 
-                                calibrationID = X.calibrationID) 
-                   for X in result.properties if X.name == name] 
-                  for name in uniquePropertyNames}
+
+    try:
+        result = service.viewDetail(ID)
+    except UnsupportedSequenceData as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    properties, strengthDisplayDefault, strengthSummary = _strengthData(config, result)
     regions = [PartRegion(start = X.start, stop = X.stop, 
                           annotation = X.annotation) 
                for X in result.sequence.regions]
@@ -140,7 +143,12 @@ async def viewDetail(request: Request, ID: int) -> PartDetail:
                       insertStart = result.sequence.insertStart, 
                       insertStop = result.sequence.insertStop, 
                       regions = regions, properties = properties, 
-                      references = references)
+                      references = references,
+                      strengthDisplayDefault=strengthDisplayDefault,
+                      strengthSummary=strengthSummary,
+                      features=result.sequence.features,
+                      featureCoordinateSystem=result.sequence.featureCoordinateSystem,
+                      sourceFiles=result.sequence.sourceFiles)
 
 @router.get('/viewProperties/{ID}')
 async def viewProperties(request: Request, ID: int) -> PartProperties:
@@ -159,7 +167,8 @@ async def delete(request: Request, data: DeleteOption):
     if not context.allowCommand():
         raise HTTPException(status_code = 401)
     service = PartCommand(context.config())
-    return [service.remove(ID) for ID in data.itemIDs]
+    with relationshipBatch(service.config, eager=True):
+        return [service.remove(ID) for ID in data.itemIDs]
 
 @router.get('/specs/file')
 async def fileSpecs(request: Request) -> FileSpecification:
@@ -202,7 +211,8 @@ async def register(request: Request, data: Json[RegistrationOption],
     metadata = parseMetadata(service, data.fileType, data.metadata)
     
     if fileType == 'INPUT':
-        result = service.register(metadata)
+        with relationshipBatch(service.config, eager=True):
+            result = service.register(metadata)
     else:
         tempFilenameList = await parseUploadedFiles(service, fileType, files)
         if len(tempFilenameList) != len(files):
@@ -210,9 +220,14 @@ async def register(request: Request, data: Json[RegistrationOption],
             return RegistrationResult(message = 
                                       _('An error occurs when processing '
                                         'the uploaded files'))
-        result = service.registerFileCombination(fileType, tempFilenameList, 
-                                             metadata)
-        removeTempFiles(tempFilenameList)
+        try:
+            result = registerPartFiles(
+                service, fileType, tempFilenameList, metadata, files[0].filename,
+                originalRoot=context.originalFilesRoot())
+        except OriginalFileError as error:
+            raise HTTPException(status_code=503, detail='Original file could not be preserved.') from error
+        finally:
+            removeTempFiles(tempFilenameList)
     
     if not result.successful:
         return RegistrationResult(message = result.message, partID = 0)
@@ -235,9 +250,10 @@ async def update(request: Request, data: UpdateOption):
     service = PartCommand(context.config())
     metadata = {entry.ID: entry.value for entry in data.metadata}
     references = [getUpdatingReference(X) for X in data.references]
-    result = service.update(data.ID, metadata, references = references)
-    
-    if not result.successful:
-        return RegistrationResult(message = result.message, partID = 0)
-    else:
-        return RegistrationResult(partID = data.ID)
+    with relationshipBatch(service.config, eager=True):
+        result = service.update(data.ID, metadata, references = references)
+
+        if not result.successful:
+            return RegistrationResult(message = result.message, partID = 0)
+        else:
+            return RegistrationResult(partID = data.ID)

@@ -7,6 +7,7 @@ Created on Mon May 25 12:21:18 2026
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
+from application.maintenance.RelationshipBatch import relationshipBatch
 from application.registration.Context import ContextFileRegistration
 from application.registration.Part import PartRegistration
 from external.Database import IgemDatabase, LabDatabase
@@ -21,7 +22,7 @@ class ImportingResult(BaseModel):
     targetIDs: list[int | None] = []
 
 @router.post('/part')
-async def importParts(request: Request, source: str, 
+async def importParts(request: Request, source: str,
                       IDs: list[str]) -> ImportingResult:
     context = request.state.context
     if not context.allowCommand():
@@ -49,33 +50,34 @@ async def importParts(request: Request, source: str,
     service = PartRegistration(context.config())
     
     results = []
-    for part in parts:
-        metadata = {X.name: X.value for X in part.properties}
-        if len(part.references) > 0:
-            reference = part.references[0]
-            if reference.referenceType == 'Database':
-                metadata['referenceID'] = \
-                    '{}:{}:{}'.format(database.name, reference.namespace, 
-                                      reference.ID)
-            else:
-                metadata['referenceID'] = '{}/{}'.format(reference.namespace, 
-                                                         reference.ID)
+    with relationshipBatch(service.config, eager=True):
+        for part in parts:
+            metadata = {X.name: X.value for X in part.properties}
+            if len(part.references) > 0:
+                reference = part.references[0]
+                if reference.referenceType == 'Database':
+                    metadata['referenceID'] = \
+                        '{}:{}:{}'.format(database.name, reference.namespace,
+                                          reference.ID)
+                else:
+                    metadata['referenceID'] = '{}/{}'.format(reference.namespace,
+                                                             reference.ID)
         
-        specification = service.metadataSpecification('INPUT')
-        matchedMetadata = {}
-        for name, value in metadata.items():
-            entryID = next(iter(X.ID for X in specification 
-                                if X.argumentName == name), None)
-            if entryID is not None:
-                matchedMetadata[entryID] = value
+            specification = service.metadataSpecification('INPUT')
+            matchedMetadata = {}
+            for name, value in metadata.items():
+                entryID = next(iter(X.ID for X in specification
+                                    if X.argumentName == name), None)
+                if entryID is not None:
+                    matchedMetadata[entryID] = value
         
-        results.append(service.register(matchedMetadata))
+            results.append(service.register(matchedMetadata))
     
     return ImportingResult(targetIDs = [X.ID if X.successful else None 
                                         for X in results])
 
 @router.post('/context')
-async def importContexts(request: Request, source: str, host: str, 
+async def importContexts(request: Request, source: str, host: str,
                          IDs: list[str]) -> ImportingResult:
     context = request.state.context
     if not context.allowCommand():
@@ -101,30 +103,31 @@ async def importContexts(request: Request, source: str, host: str,
     service = ContextFileRegistration(context.config())
     
     results = []
-    for context in contexts:
-        metadata = {X.name: X.value for X in context.properties}
-        metadata['host'] = host
-        if len(context.references) > 0:
-            reference = context.references[0]
-            if reference.referenceType == 'Database':
-                metadata['referenceID'] = \
-                    '{}:{}:{}'.format(database.name, reference.namespace, 
-                                      reference.ID)
-            else:
-                metadata['referenceID'] = '{}/{}'.format(reference.namespace, 
-                                                         reference.ID)
+    with relationshipBatch(service.config, eager=True):
+        for context in contexts:
+            metadata = {X.name: X.value for X in context.properties}
+            metadata['host'] = host
+            if len(context.references) > 0:
+                reference = context.references[0]
+                if reference.referenceType == 'Database':
+                    metadata['referenceID'] = \
+                        '{}:{}:{}'.format(database.name, reference.namespace,
+                                          reference.ID)
+                else:
+                    metadata['referenceID'] = '{}/{}'.format(reference.namespace,
+                                                             reference.ID)
         
-        fileFormat = metadata['fileformat']
-        specification = service.metadataSpecification(fileFormat)
-        matchedMetadata = {}
-        for name, value in metadata.items():
-            entryID = next(iter(X.ID for X in specification 
-                                if X.argumentName == name), None)
-            if entryID is not None:
-                matchedMetadata[entryID] = value
+            fileFormat = metadata['fileformat']
+            specification = service.metadataSpecification(fileFormat)
+            matchedMetadata = {}
+            for name, value in metadata.items():
+                entryID = next(iter(X.ID for X in specification
+                                    if X.argumentName == name), None)
+                if entryID is not None:
+                    matchedMetadata[entryID] = value
         
-        results.append(service.registerFile(fileFormat, metadata['filename'], 
-                                            matchedMetadata))
+            results.append(service.registerFile(fileFormat, metadata['filename'],
+                                                matchedMetadata))
     
     return ImportingResult(targetIDs = [X.ID if X.successful else None 
                                         for X in results])

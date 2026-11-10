@@ -6,6 +6,7 @@ Created on Mon Jan 26 11:32:37 2026
 """
 
 from fastapi import APIRouter, Request, HTTPException, UploadFile
+from application.maintenance.RelationshipBatch import relationshipBatch
 from pydantic import BaseModel, Json
 from application.query.Method import MethodQuery
 from application.query.Filter import QueryFilter
@@ -110,7 +111,8 @@ async def delete(request: Request, data: DeleteOption):
     if not context.allowCommand():
         raise HTTPException(status_code = 401)
     service = MethodCommand(context.config())
-    return [service.remove(ID) for ID in data.itemIDs]
+    with relationshipBatch(service.config, eager=True):
+        return [service.remove(ID) for ID in data.itemIDs]
 
 @router.get('/specs/file')
 async def fileSpecs(request: Request) -> FileSpecification:
@@ -153,13 +155,11 @@ async def register(request: Request, data: Json[MethodRegistrationOption],
     metadata = parseMetadata(service, data.fileType, data.metadata)
     
     if fileType == 'INPUT':
-        result = \
-            service.registerOperations(metadata, 
-                                       stepNames = 
-                                       [X.name for X in data.operations], 
-                                       stepDescriptions = 
-                                       [X.description 
-                                        for X in data.operations])
+        with relationshipBatch(service.config, eager=True):
+            result = service.registerOperations(
+                metadata,
+                stepNames=[X.name for X in data.operations],
+                stepDescriptions=[X.description for X in data.operations])
     else:
         tempFilenameList = await parseUploadedFiles(service, fileType, files)
         if len(tempFilenameList) != len(files):
@@ -167,8 +167,9 @@ async def register(request: Request, data: Json[MethodRegistrationOption],
             return RegistrationResult(message = 
                                       _('An error occurs when processing '
                                         'the uploaded files'))
-        result = service.registerFileCombination(fileType, tempFilenameList, 
-                                                 metadata)
+        with relationshipBatch(service.config, eager=True):
+            result = service.registerFileCombination(
+                fileType, tempFilenameList, metadata)
         removeTempFiles(tempFilenameList)
     
     if not result.successful:
@@ -194,10 +195,11 @@ async def update(request: Request, data: UpdateOption):
     operations = [OperatingStepModel(name = X.name,description = X.description)
                   for X in data.operations]
     references = [getUpdatingReference(X) for X in data.references]
-    result = service.update(data.ID, metadata, references = references, 
-                            operations = operations)
-    
-    if not result.successful:
-        return RegistrationResult(message = result.message, methodID = 0)
-    else:
-        return RegistrationResult(methodID = data.ID)
+    with relationshipBatch(service.config, eager=True):
+        result = service.update(data.ID, metadata, references = references,
+                                operations = operations)
+
+        if not result.successful:
+            return RegistrationResult(message = result.message, methodID = 0)
+        else:
+            return RegistrationResult(methodID = data.ID)

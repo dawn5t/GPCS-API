@@ -6,6 +6,7 @@ Created on Wed Feb  4 11:22:59 2026
 """
 
 from fastapi import APIRouter, HTTPException, Request
+from application.maintenance.RelationshipBatch import relationshipBatch
 from pydantic import BaseModel
 from application.calibration.Part import EnvironmentalCalibration
 from application.query.Calibration import CalibrationQuery
@@ -98,14 +99,15 @@ async def calibrate(request: Request, data: CalibrationOption):
     
     service = EnvironmentalCalibration(context.config())
     
-    result = service.calibrate(data.partID, data.experimentIDs, 
-                               referencePartID = data.referencePartID, 
-                               name = data.name,
-                               author = data.author,
-                               propertyName = data.propertyName,
-                               measureNames = data.measureNames)
-    
-    if not result.successful:
-        return CalibrationResult(message = result.message, calibrationID = 0)
-    else:
-        return CalibrationResult(calibrationID = result.ID)
+    with relationshipBatch(service.config, eager=True):
+        result = service.calibrate(data.partID, data.experimentIDs,
+                                   referencePartID = data.referencePartID,
+                                   name = data.name,
+                                   author = data.author,
+                                   propertyName = data.propertyName,
+                                   measureNames = data.measureNames)
+
+        if not result.successful:
+            return CalibrationResult(message = result.message, calibrationID = 0)
+        else:
+            return CalibrationResult(calibrationID = result.ID)
