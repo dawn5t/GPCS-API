@@ -13,9 +13,6 @@ import tempfile
 from threading import BoundedSemaphore
 from time import monotonic
 
-from PIL import Image
-
-
 class DocumentError(Exception):
     def __init__(self, message: str, status: int = 422):
         super().__init__(message)
@@ -131,12 +128,16 @@ class MethodDocumentConverter:
                 if len(data) > self.options.maxAssetBytes or totalAssets > self.options.maxTotalAssetBytes:
                     raise DocumentError(f'{currentSection}: image size limit exceeded.', 413)
                 try:
+                    from PIL import Image
+                except ImportError as error:
+                    raise DocumentError(f'{currentSection}: image support is not installed.', 503) from error
+                try:
                     with Image.open(io.BytesIO(data)) as image:
                         if image.format not in ('PNG', 'JPEG') or image.width * image.height > self.options.maxImagePixels:
                             raise DocumentError(f'{currentSection}: unsupported image format or pixel count.', 413)
                         mime = 'png' if image.format == 'PNG' else 'jpeg'
                         image.verify()
-                except (OSError, ValueError) as error:
+                except (OSError, ValueError, Image.DecompressionBombError) as error:
                     raise DocumentError(f'{currentSection}: unreadable image.') from error
                 content[2][0] = f'data:image/{mime};base64,' + base64.b64encode(data).decode('ascii')
             if kind == 'Link' and not re.match(r'^(https?://|#)', content[2][0]):
@@ -198,6 +199,7 @@ a { color: #176f60; overflow-wrap: anywhere; }
     def convert(self, method, format: str) -> bytes:
         if not self.slots.acquire(blocking=False):
             raise DocumentError('Document converters are busy. Retry shortly.', 429)
+        formulas = []
         try:
             deadline = monotonic() + self.options.timeoutSeconds
             source, formulas = self.prepare(methodMarkdown(method), deadline)
@@ -213,7 +215,7 @@ a { color: #176f60; overflow-wrap: anywhere; }
                 raise DocumentError('Generated document exceeds size limit.', 413)
             return result
         except DocumentError as error:
-            for formula, section in locals().get('formulas', []):
+            for formula, section in formulas:
                 if formula and formula in str(error):
                     raise DocumentError(f'{section}: {error}', error.status) from error
             raise

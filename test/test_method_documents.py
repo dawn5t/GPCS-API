@@ -3,6 +3,7 @@ import io
 import zipfile
 import base64
 from pathlib import Path
+from unittest.mock import patch
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -146,3 +147,13 @@ $$\begin{pmatrix}1 & 2 \\ 3 & 4\end{pmatrix}$$
         self.assertEqual(self.client.get('/method/document/1?format=md').status_code, 503)
         self.options['maxInputBytes'] = 1
         self.assertEqual(self.client.get('/method/document/1?format=md').status_code, 413)
+
+    @unittest.skipUnless(os.environ.get('GPCS_TEST_PANDOC'), 'Set GPCS_TEST_PANDOC for real document conversion')
+    def test_missing_optional_image_dependency_does_not_disable_text_documents(self):
+        MethodQuery(self.config).repository.deposit(BaseMethod(2, 'Image', BaseOperation([
+            BaseOperatingStep('Image step', '![sample](data:image/png;base64,aGVsbG8=)')]), date=Date.fromString('2025-01-01')))
+        with patch.dict('sys.modules', {'PIL': None}):
+            self.assertEqual(self.client.get('/method/document/1?format=md').status_code, 200)
+            response = self.client.get('/method/document/2?format=md')
+            self.assertEqual(response.status_code, 503)
+            self.assertIn('Image step', response.json()['detail'])
