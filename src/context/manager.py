@@ -112,6 +112,10 @@ class BaseContextManager:
         """Return the API's private archive root, or use the dataset default."""
         return getattr(settings, 'ORIGINAL_FILES_ROOT', None)
 
+    def methodDocumentOptions(self) -> dict:
+        """API-only document converter settings; no paths come from the caller."""
+        return dict(getattr(settings, 'METHOD_DOCUMENTS', {}))
+
     def debugging(self) -> bool:
         """
         Get the running mode of the application.

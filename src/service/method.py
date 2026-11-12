@@ -6,6 +6,9 @@ Created on Mon Jan 26 11:32:37 2026
 """
 
 from fastapi import APIRouter, Request, HTTPException, UploadFile, Depends
+from fastapi.responses import Response
+from typing import Literal
+from workflows.method_documents import DocumentError, DocumentOptions, methodDocumentConverter
 from .catalog import CatalogRequest, catalogParameters
 from application.maintenance.RelationshipBatch import relationshipBatch
 from pydantic import BaseModel, Json
@@ -29,6 +32,23 @@ from .reference import Reference, getQueryReference, getUpdatingReference
 
 
 router = APIRouter(prefix = '/method', tags = ['method'])
+
+@router.get('/document/{ID}')
+def downloadDocument(request: Request, ID: int, format: Literal['md', 'pdf', 'docx'] = 'md'):
+    context = request.state.context
+    service = MethodQuery(context.config())
+    if not service.exists(ID):
+        raise HTTPException(status_code=404, detail='Method not found.')
+    options = DocumentOptions(**context.methodDocumentOptions())
+    try:
+        content = methodDocumentConverter(options).convert(service.viewDetail(ID), format)
+    except DocumentError as error:
+        raise HTTPException(status_code=error.status, detail=f'Method {ID}: {error}') from error
+    media = {'md': 'text/markdown', 'pdf': 'application/pdf',
+             'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}
+    return Response(content, media_type=media[format], headers={
+        'Content-Disposition': f'attachment; filename="method-{ID}.{format}"',
+        'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
 
 class OperatingStep(BaseModel):
     name: str
