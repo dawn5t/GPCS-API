@@ -7,6 +7,7 @@ Created on Mon Jan 26 11:32:37 2026
 
 from fastapi import APIRouter, Request, HTTPException, UploadFile, Depends
 from fastapi.responses import Response
+from starlette.concurrency import run_in_threadpool
 from typing import Literal
 from workflows.method_documents import DocumentError, DocumentOptions, methodDocumentConverter
 from .catalog import CatalogRequest, catalogParameters
@@ -34,14 +35,17 @@ from .reference import Reference, getQueryReference, getUpdatingReference
 router = APIRouter(prefix = '/method', tags = ['method'])
 
 @router.get('/document/{ID}')
-def downloadDocument(request: Request, ID: int, format: Literal['md', 'pdf', 'docx'] = 'md'):
+async def downloadDocument(request: Request, ID: int, format: Literal['md', 'pdf', 'docx'] = 'md'):
     context = request.state.context
     service = MethodQuery(context.config())
     if not service.exists(ID):
         raise HTTPException(status_code=404, detail='Method not found.')
     options = DocumentOptions(**context.methodDocumentOptions())
+    # Source access follows the existing single-worker read/write boundary.
+    # Only conversion of the detached DTO moves to a worker thread.
+    document = service.viewDetail(ID)
     try:
-        content = methodDocumentConverter(options).convert(service.viewDetail(ID), format)
+        content = await run_in_threadpool(methodDocumentConverter(options).convert, document, format)
     except DocumentError as error:
         raise HTTPException(status_code=error.status, detail=f'Method {ID}: {error}') from error
     media = {'md': 'text/markdown', 'pdf': 'application/pdf',

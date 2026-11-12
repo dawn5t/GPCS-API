@@ -4,6 +4,9 @@ import zipfile
 import base64
 from pathlib import Path
 from unittest.mock import patch
+import builtins
+import threading
+from concurrent.futures import ThreadPoolExecutor, TimeoutError
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -36,6 +39,7 @@ class MethodDocumentHTTPTests(unittest.TestCase):
         @app.middleware('http')
         async def context(request: Request, call_next):
             request.state.context = SimpleNamespace(config=lambda: config,
+                allowCommand=lambda: True,
                 methodDocumentOptions=lambda: self.options)
             return await call_next(request)
         app.include_router(method.router)
@@ -157,3 +161,31 @@ $$\begin{pmatrix}1 & 2 \\ 3 & 4\end{pmatrix}$$
             response = self.client.get('/method/document/2?format=md')
             self.assertEqual(response.status_code, 503)
             self.assertIn('Image step', response.json()['detail'])
+
+    @unittest.skipUnless(os.environ.get('GPCS_TEST_PANDOC'), 'Set GPCS_TEST_PANDOC for real document conversion')
+    def test_document_reads_complete_source_before_a_delete_can_interleave(self):
+        entered, release = threading.Event(), threading.Event()
+        original = builtins.open
+
+        def paused_read(filename, mode='r', *args, **kwargs):
+            stream = original(filename, mode, *args, **kwargs)
+            if mode == 'r' and str(filename).replace('\\', '/').endswith('/method/1/operation.md'):
+                entered.set()
+                if not release.wait(5):
+                    stream.close()
+                    raise AssertionError('Source read was not released')
+            return stream
+
+        with patch('builtins.open', side_effect=paused_read), ThreadPoolExecutor(2) as pool:
+            download = pool.submit(self.client.get, '/method/document/1?format=md')
+            try:
+                self.assertTrue(entered.wait(5))
+                deleting = pool.submit(self.client.post, '/method/delete', json={'itemIDs': [1]})
+                with self.assertRaises(TimeoutError):
+                    deleting.result(timeout=0.2)
+            finally:
+                release.set()
+            document = download.result(timeout=10)
+            self.assertEqual(document.status_code, 200, document.text)
+            self.assertIn('第一步', document.text)
+            self.assertEqual(deleting.result(timeout=10).json(), [True])

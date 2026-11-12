@@ -16,4 +16,6 @@
 
 先更新兼容的 Core，再启用新方法写入。新步骤文件使用带版本标记的转义方式保存反斜杠；旧文件中的歧义公式需对照原件修正。新文件落盘后的回退要求见 Core 的 `docs/method-operation-storage.md`；整体升级顺序见[部署说明](deployment.md)。
 
+API 沿用现有单 worker 的源数据读写顺序，先完整读取方法，再在线程池中转换。文档转换并发不等于支持多个 worker 同时修改源数据。
+
 运行 `test/test_method_documents.py` 前，设置 `GPCS_TEST_PANDOC` 和 `GPCS_TEST_CHROMIUM` 为实际可执行文件路径，并在测试环境安装 `pypdf` 和图片依赖。未配置转换器的测试会明确跳过；验收应确认三种格式均实际执行，并打开 Word 成品检查公式编辑能力。
