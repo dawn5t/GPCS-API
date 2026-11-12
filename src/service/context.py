@@ -5,7 +5,8 @@ Created on Sat Sep 20 16:39:33 2025
 @author: Tz Wang <wangtianze23@mails.ucas.ac.cn>
 """
 
-from fastapi import APIRouter, Request, HTTPException, UploadFile
+from fastapi import APIRouter, Request, HTTPException, UploadFile, Depends
+from .catalog import CatalogRequest, catalogParameters
 from application.maintenance.RelationshipBatch import relationshipBatch
 from pydantic import BaseModel, Json
 from application.query.Context import ContextQuery, UnitView
@@ -65,13 +66,12 @@ class UpdateOption(BaseModel):
 
 @router.get('/view')
 async def view(request: Request, pageIndex: int = 1, pageSize: int = 100, 
-               filter: str = '') -> ViewResult:
+               filter: str = '', catalog: CatalogRequest = Depends(catalogParameters)) -> ViewResult:
     config = request.state.context.config()
     
     service = ContextQuery(config)
-    filters = [QueryFilter(X.name, X.operator, X.value) 
-               for X in FilterParser.parseString(filter)]
-    result = service.view(filters, PaginationOption(pageIndex - 1, pageSize))
+    result = service.view(catalog.filters, PaginationOption(pageIndex - 1, pageSize),
+                          catalog=catalog.options)
     
     contexts = [Context(ID = ID, name = name, type = contextType, host = host) 
                 for ID, name, contextType, host in 
@@ -82,6 +82,17 @@ async def view(request: Request, pageIndex: int = 1, pageSize: int = 100,
                                   start = result.pagination.start, 
                                   stop = result.pagination.stop)
     return ViewResult(pagination = pagination, items = contexts) 
+
+class FacetResult(BaseModel):
+    hosts: list[str]
+    types: list[str]
+
+
+@router.get('/facets')
+async def facets(request: Request) -> FacetResult:
+    result = ContextQuery(request.state.context.config()).facets()
+    return FacetResult(hosts=result.hosts, types=result.types)
+
 
 def assembleUnit(unit: UnitView) -> Unit:
     return Unit(name = unit.name, type = unit.unitType, 

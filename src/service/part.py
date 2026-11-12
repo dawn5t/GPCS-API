@@ -5,7 +5,8 @@ Created on Fri Sep 19 20:43:37 2025
 @author: Tz Wang <wangtianze23@mails.ucas.ac.cn>
 """
 
-from fastapi import APIRouter, Request, HTTPException, UploadFile
+from fastapi import APIRouter, Request, HTTPException, UploadFile, Depends
+from .catalog import CatalogRequest, catalogParameters
 from application.maintenance.RelationshipBatch import relationshipBatch
 from pydantic import BaseModel, Json, Field
 from storage.originals import OriginalFileError
@@ -83,22 +84,22 @@ class UpdateOption(BaseModel):
 
 @router.get('/view')
 async def view(request: Request, pageIndex: int = 1, pageSize: int = 100,
-               filter: str = '', propertyFilter: str = '') -> ViewResult:
+               filter: str = '', propertyFilter: str = '',
+               catalog: CatalogRequest = Depends(catalogParameters)) -> ViewResult:
     config = request.state.context.config()
 
     service = PartQuery(config)
-    basicFilters = [QueryFilter(X.name, X.operator, X.value)
-                    for X in FilterParser.parseString(filter)]
+    basicFilters = catalog.filters
     propertyFilters = [QueryFilter(X.name, X.operator, X.value)
                        for X in FilterParser.parseString(propertyFilter)]
     try:
         if len(propertyFilters) > 0:
             result = service.viewByProperty(propertyFilters, basicFilters,
                                             PaginationOption(pageIndex - 1,
-                                                             pageSize))
+                                                             pageSize), catalog=catalog.options)
         else:
             result = service.view(basicFilters,
-                                  PaginationOption(pageIndex - 1, pageSize))
+                                  PaginationOption(pageIndex - 1, pageSize), catalog=catalog.options)
     except UnsupportedSequenceData as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     if not result.successful:

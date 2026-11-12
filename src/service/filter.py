@@ -5,6 +5,8 @@ Created on Sat Nov  8 17:12:59 2025
 @author: Tz Wang <wangtianze23@mails.ucas.ac.cn>
 """
 
+import re
+from fastapi import HTTPException
 from pydantic import BaseModel
 
 
@@ -29,15 +31,15 @@ class FilterParser:
             return value
     
     @staticmethod
-    def parseString(filterString: str) -> list[QueryFilter]:
-        clauses = filterString.split(',')
-        operators = [next(iter(Y for Y in FilterParser.builtinOperators 
-                               if Y in X), None) 
-                     for X in clauses]
-        names = [X[:X.index(Y)].strip() 
-                 for X, Y in zip(clauses, operators) if Y is not None]
-        values = [X[X.index(Y) + len(Y):].strip() 
-                  for X, Y in zip(clauses, operators) if Y is not None]
-        return [QueryFilter(name = X, operator = Y, 
-                            value = FilterParser.detectNumeral(Z)) 
-                for X, Y, Z in zip(names, operators, values) if len(Z) > 0]
+    def parseString(filterString: str, *, detectNumbers: bool = True) -> list[QueryFilter]:
+        if not filterString.strip():
+            return []
+        result = []
+        for clause in filterString.split(','):
+            match = re.fullmatch(r'\s*([^=#@<>]+?)(<=|>=|=|<|>|@|#)(.+)', clause)
+            if match is None or not match[1].strip() or not match[3].strip():
+                raise HTTPException(status_code=422, detail='Invalid filter expression.')
+            result.append(QueryFilter(name=match[1].strip(), operator=match[2],
+                                      value=FilterParser.detectNumeral(match[3].strip())
+                                      if detectNumbers else match[3]))
+        return result

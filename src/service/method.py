@@ -5,7 +5,8 @@ Created on Mon Jan 26 11:32:37 2026
 @author: Tz Wang <wangtianze23@mails.ucas.ac.cn>
 """
 
-from fastapi import APIRouter, Request, HTTPException, UploadFile
+from fastapi import APIRouter, Request, HTTPException, UploadFile, Depends
+from .catalog import CatalogRequest, catalogParameters
 from application.maintenance.RelationshipBatch import relationshipBatch
 from pydantic import BaseModel, Json
 from application.query.Method import MethodQuery
@@ -71,13 +72,12 @@ class UpdateOption(BaseModel):
 
 @router.get('/view')
 async def view(request: Request, pageIndex: int = 1, pageSize: int = 100, 
-               filter: str = '') -> ViewResult:
+               filter: str = '', catalog: CatalogRequest = Depends(catalogParameters)) -> ViewResult:
     config = request.state.context.config()
     
     service = MethodQuery(config)
-    filters = [QueryFilter(X.name, X.operator, X.value) 
-               for X in FilterParser.parseString(filter)]
-    result = service.view(filters, PaginationOption(pageIndex - 1, pageSize))
+    result = service.view(catalog.filters, PaginationOption(pageIndex - 1, pageSize),
+                          catalog=catalog.options)
     
     methods = [Method(ID = ID, name = name, date = date, author = author) 
                for ID, name, date, author in 

@@ -5,7 +5,8 @@ Created on Sat Sep 20 16:46:58 2025
 @author: Tz Wang <wangtianze23@mails.ucas.ac.cn>
 """
 
-from fastapi import APIRouter, Request, HTTPException, UploadFile
+from fastapi import APIRouter, Request, HTTPException, UploadFile, Depends
+from .catalog import CatalogRequest, catalogParameters
 from application.maintenance.RelationshipBatch import relationshipBatch
 from pydantic import BaseModel, Json
 from application.query.Experiment import ExperimentQuery
@@ -81,21 +82,21 @@ class UpdateOption(BaseModel):
 
 @router.get('/view')
 async def view(request: Request, pageIndex: int = 1, pageSize: int = 100, 
-               filter: str = '', environmentFilter: str = '') -> ViewResult:
+               filter: str = '', environmentFilter: str = '',
+               catalog: CatalogRequest = Depends(catalogParameters)) -> ViewResult:
     config = request.state.context.config()
     
     service = ExperimentQuery(config)
-    basicFilters = [QueryFilter(X.name, X.operator, X.value) 
-                    for X in FilterParser.parseString(filter)]
+    basicFilters = catalog.filters
     environmentFilters = [QueryFilter(X.name, X.operator, X.value) 
                           for X in FilterParser.parseString(environmentFilter)]
     if len(environmentFilters) > 0:
         result = service.viewByEnvironment(environmentFilters, basicFilters, 
                                            PaginationOption(pageIndex - 1, 
-                                                            pageSize))
+                                                            pageSize), catalog=catalog.options)
     else:
         result = service.view(basicFilters, 
-                              PaginationOption(pageIndex - 1, pageSize))
+                              PaginationOption(pageIndex - 1, pageSize), catalog=catalog.options)
     if not result.successful:
         return ViewResult()
     
