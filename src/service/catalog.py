@@ -27,6 +27,7 @@ def catalogParameters(request: Request, filter: str = '', searchField: str = '',
                       sortBy: str = '', sortOrder: str = '',
                       hosts: Annotated[list[str] | None, Query()] = None,
                       types: Annotated[list[str] | None, Query()] = None,
+                      partType: str = '',
                       pageIndex: int = 1, pageSize: int = 100) -> CatalogRequest:
     entity = request.url.path.rstrip('/').split('/')[-2]
     try:
@@ -42,6 +43,8 @@ def catalogParameters(request: Request, filter: str = '', searchField: str = '',
             raise ValueError('This catalog does not have a date field.')
         if entity != 'context' and (hosts or types):
             raise ValueError('Host and type facets require the context catalog.')
+        if partType and (entity != 'part' or partType not in ('Promoter', 'RBS', 'CDS', 'Terminator')):
+            raise ValueError('Unsupported part functionality.')
         filters = FilterParser.parseString(filter, detectNumbers=False)
         if searchText:
             if not searchField:
@@ -56,6 +59,8 @@ def catalogParameters(request: Request, filter: str = '', searchField: str = '',
                 raise ValueError('Identity and count fields require integers.')
             value = int(criterion.value) if criterion.name in INTEGER_FIELDS else str(criterion.value)
             typed.append(QueryFilter(criterion.name, criterion.operator, value))
+        if partType:
+            typed.append(QueryFilter('functionality', '#', partType))
         options = CatalogOptions(dateFrom=dateFrom, dateTo=dateTo, sortBy=sortBy,
                                  sortOrder=sortOrder or 'asc', hosts=tuple(hosts or ()),
                                  types=tuple(types or ()))

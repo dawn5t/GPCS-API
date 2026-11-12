@@ -68,6 +68,13 @@ class CatalogHTTPTests(unittest.TestCase):
         self.assertEqual([item['ID'] for item in response.json()['items']], [1])
         self.assertEqual(response.json()['pagination']['itemCount'], 1)
 
+    def test_part_type_combines_with_structured_search(self):
+        repository = PartQuery(self.config).repository
+        repository.deposit(BasePart(1, RbsFunctionality(), name='Alpha', sequence=PartSequence('ATGC')))
+        response = self.client.get('/part/view', params={'searchField': 'name', 'searchText': 'Alpha', 'partType': 'Promoter'})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()['items'], [])
+
     def test_legacy_numeric_looking_name_keeps_leading_zeroes(self):
         MethodQuery(self.config).repository.deposit(BaseMethod(4, '001', BaseOperation([])))
         response = self.client.get('/method/view', params={'filter': 'name#001'})
