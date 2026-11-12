@@ -151,6 +151,8 @@ class MethodDocumentConverter:
             source = self.prepare(methodMarkdown(method), deadline)
             if format == 'md':
                 result = self.pandoc(source, '-f', 'json', '-t', 'markdown+tex_math_dollars', '--wrap=none', deadline=deadline)
+            elif format == 'docx':
+                result = self.pandoc(source, '-f', 'json', '-t', 'docx', '-o', '-', deadline=deadline)
             else:
                 raise DocumentError('This document format is not configured.', 503)
             if len(result) > self.options.maxOutputBytes:

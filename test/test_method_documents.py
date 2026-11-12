@@ -1,4 +1,6 @@
 import os
+import io
+import zipfile
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -45,3 +47,14 @@ class MethodDocumentHTTPTests(unittest.TestCase):
     def test_missing_method_and_invalid_format_are_distinct(self):
         self.assertEqual(self.client.get('/method/document/99?format=md').status_code, 404)
         self.assertEqual(self.client.get('/method/document/1?format=exe').status_code, 422)
+
+    @unittest.skipUnless(os.environ.get('GPCS_TEST_PANDOC'), 'Set GPCS_TEST_PANDOC for real document conversion')
+    def test_word_is_a_real_docx_with_editable_math_and_chinese_text(self):
+        response = self.client.get('/method/document/1?format=docx')
+        self.assertEqual(response.status_code, 200, response.text[:200])
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            xml = archive.read('word/document.xml').decode('utf-8')
+        self.assertIn('中文方法', xml)
+        self.assertIn('m:oMath', xml)
+        self.assertIn('第一步', xml)
+
