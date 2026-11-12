@@ -68,3 +68,18 @@ class MethodDocumentHTTPTests(unittest.TestCase):
         self.assertIn('中文方法', text)
         self.assertIn('第一步', text)
 
+    @unittest.skipUnless(os.environ.get('GPCS_TEST_PANDOC'), 'Set GPCS_TEST_PANDOC for real document conversion')
+    def test_unsupported_formula_reports_step_instead_of_silent_loss(self):
+        MethodQuery(self.config).repository.deposit(BaseMethod(2, 'Invalid formula', BaseOperation([
+            BaseOperatingStep('Bad equation', r'$\unsupportedCommand{x}$')]), date=Date.fromString('2025-01-01')))
+        response = self.client.get('/method/document/2?format=docx')
+        self.assertEqual(response.status_code, 422, response.text[:500])
+        self.assertIn('Bad equation', response.json()['detail'])
+
+    @unittest.skipUnless(os.environ.get('GPCS_TEST_PANDOC'), 'Set GPCS_TEST_PANDOC for real document conversion')
+    def test_unavailable_image_has_a_step_error_and_is_not_fetched(self):
+        MethodQuery(self.config).repository.deposit(BaseMethod(2, 'Invalid image', BaseOperation([
+            BaseOperatingStep('Image step', '![private](http://127.0.0.1/private.png)')]), date=Date.fromString('2025-01-01')))
+        response = self.client.get('/method/document/2?format=md')
+        self.assertEqual(response.status_code, 422, response.text)
+        self.assertIn('Image step', response.json()['detail'])

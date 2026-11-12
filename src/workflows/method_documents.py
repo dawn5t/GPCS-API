@@ -94,6 +94,7 @@ class MethodDocumentConverter:
         tree = json.loads(self.pandoc(source, '-f', 'markdown+tex_math_dollars', '-t', 'json', deadline=deadline))
         totalAssets = 0
         currentSection = 'metadata'
+        formulas = []
 
         def visit(node):
             nonlocal totalAssets
@@ -104,6 +105,8 @@ class MethodDocumentConverter:
             if not isinstance(node, dict):
                 return
             kind, content = node.get('t'), node.get('c')
+            if kind == 'Math':
+                formulas.append((content[1], currentSection))
             if kind in ('RawBlock', 'RawInline'):
                 raise DocumentError(f'{currentSection}: raw HTML/TeX is not supported; use Markdown syntax.')
             if kind == 'Image':
@@ -144,7 +147,7 @@ class MethodDocumentConverter:
             if block.get('t') == 'Header' and block['c'][0] == 2:
                 currentSection = 'Step ' + ''.join(item.get('c', ' ') for item in block['c'][2] if item.get('t') in ('Str', 'Space'))
             visit(block)
-        return json.dumps(tree, ensure_ascii=False).encode('utf-8')
+        return json.dumps(tree, ensure_ascii=False).encode('utf-8'), formulas
 
     def pdf(self, source: bytes, deadline: float) -> bytes:
         body = self.pandoc(source, '-f', 'json', '-t', 'html5', '--mathml', deadline=deadline).decode('utf-8')
@@ -197,7 +200,7 @@ a { color: #176f60; overflow-wrap: anywhere; }
             raise DocumentError('Document converters are busy. Retry shortly.', 429)
         try:
             deadline = monotonic() + self.options.timeoutSeconds
-            source = self.prepare(methodMarkdown(method), deadline)
+            source, formulas = self.prepare(methodMarkdown(method), deadline)
             if format == 'md':
                 result = self.pandoc(source, '-f', 'json', '-t', 'markdown+tex_math_dollars', '--wrap=none', deadline=deadline)
             elif format == 'docx':
@@ -209,6 +212,11 @@ a { color: #176f60; overflow-wrap: anywhere; }
             if len(result) > self.options.maxOutputBytes:
                 raise DocumentError('Generated document exceeds size limit.', 413)
             return result
+        except DocumentError as error:
+            for formula, section in locals().get('formulas', []):
+                if formula and formula in str(error):
+                    raise DocumentError(f'{section}: {error}', error.status) from error
+            raise
         finally:
             self.slots.release()
 
