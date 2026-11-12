@@ -7,9 +7,8 @@ Created on Mon Jan 26 11:32:37 2026
 
 from fastapi import APIRouter, Request, HTTPException, UploadFile, Depends
 from fastapi.responses import Response
-from starlette.concurrency import run_in_threadpool
 from typing import Literal
-from workflows.method_documents import DocumentError, DocumentOptions, methodDocumentConverter
+from workflows.method_documents import DocumentError, DocumentOptions, markdownDocument
 from .catalog import CatalogRequest, catalogParameters
 from application.maintenance.RelationshipBatch import relationshipBatch
 from pydantic import BaseModel, Json
@@ -35,22 +34,19 @@ from .reference import Reference, getQueryReference, getUpdatingReference
 router = APIRouter(prefix = '/method', tags = ['method'])
 
 @router.get('/document/{ID}')
-async def downloadDocument(request: Request, ID: int, format: Literal['md', 'pdf', 'docx'] = 'md'):
+async def downloadDocument(request: Request, ID: int, format: Literal['md'] = 'md'):
     context = request.state.context
     service = MethodQuery(context.config())
     if not service.exists(ID):
         raise HTTPException(status_code=404, detail='Method not found.')
     options = DocumentOptions(**context.methodDocumentOptions())
     # Source access follows the existing single-worker read/write boundary.
-    # Only conversion of the detached DTO moves to a worker thread.
     document = service.viewDetail(ID)
     try:
-        content = await run_in_threadpool(methodDocumentConverter(options).convert, document, format)
+        content = markdownDocument(document, options)
     except DocumentError as error:
         raise HTTPException(status_code=error.status, detail=f'Method {ID}: {error}') from error
-    media = {'md': 'text/markdown', 'pdf': 'application/pdf',
-             'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}
-    return Response(content, media_type=media[format], headers={
+    return Response(content, media_type='text/markdown', headers={
         'Content-Disposition': f'attachment; filename="method-{ID}.{format}"',
         'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
 
