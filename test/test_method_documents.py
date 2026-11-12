@@ -58,3 +58,13 @@ class MethodDocumentHTTPTests(unittest.TestCase):
         self.assertIn('m:oMath', xml)
         self.assertIn('第一步', xml)
 
+    @unittest.skipUnless(os.environ.get('GPCS_TEST_CHROMIUM'), 'Set GPCS_TEST_CHROMIUM for real PDF conversion')
+    def test_pdf_contains_selectable_chinese_text(self):
+        from pypdf import PdfReader
+        response = self.client.get('/method/document/1?format=pdf')
+        self.assertEqual(response.status_code, 200, response.text[:200])
+        document = PdfReader(io.BytesIO(response.content))
+        text = '\n'.join(page.extract_text() for page in document.pages)
+        self.assertIn('中文方法', text)
+        self.assertIn('第一步', text)
+

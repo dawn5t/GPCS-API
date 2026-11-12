@@ -4,9 +4,12 @@ from dataclasses import dataclass
 from functools import lru_cache
 import io
 import json
+import os
 from pathlib import Path
 import re
+import signal
 import subprocess
+import tempfile
 from threading import BoundedSemaphore
 from time import monotonic
 
@@ -143,6 +146,52 @@ class MethodDocumentConverter:
             visit(block)
         return json.dumps(tree, ensure_ascii=False).encode('utf-8')
 
+    def pdf(self, source: bytes, deadline: float) -> bytes:
+        body = self.pandoc(source, '-f', 'json', '-t', 'html5', '--mathml', deadline=deadline).decode('utf-8')
+        # All images are validated embedded data. No scripts or external resources are permitted.
+        document = '''<!doctype html><html lang="zh"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src 'none'">
+<title>Method</title><style>
+@page { size: A4; margin: 18mm; }
+body { font-family: 'Noto Sans CJK SC','Microsoft YaHei',sans-serif; font-size: 11pt; line-height: 1.6; color: #172126; }
+h1 { font-size: 20pt; } h2 { font-size: 14pt; break-after: avoid; }
+p, li { orphans: 3; widows: 3; } img { max-width: 100%; max-height: 220mm; }
+table { border-collapse: collapse; width: 100%; } th, td { border: 1px solid #aaa; padding: 6px; }
+tr, img, .math { break-inside: avoid; } pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+math[display=block] { max-width: 100%; font-size: 12pt; margin: 1em 0; }
+a { color: #176f60; overflow-wrap: anywhere; }
+</style></head><body>''' + body + '</body></html>'
+        with tempfile.TemporaryDirectory(prefix='gpcs-document-') as folder:
+            root = Path(folder)
+            html = root / 'method.html'
+            output = root / 'method.pdf'
+            html.write_text(document, encoding='utf-8')
+            try:
+                process = subprocess.Popen([self.options.chromium, '--headless', '--disable-gpu',
+                    '--no-first-run', '--disable-background-networking', '--disable-extensions',
+                    '--host-resolver-rules=MAP * ~NOTFOUND', '--no-pdf-header-footer',
+                    '--run-all-compositor-stages-before-draw', f'--user-data-dir={root / "profile"}',
+                    f'--print-to-pdf={output}', html.as_uri()], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0,
+                    start_new_session=os.name != 'nt')
+            except FileNotFoundError as error:
+                raise DocumentError('PDF browser is not configured.', 503) from error
+            try:
+                process.wait(timeout=self.remaining(deadline))
+            except (subprocess.TimeoutExpired, DocumentError) as error:
+                if os.name == 'nt':
+                    subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'],
+                        capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+                else:
+                    os.killpg(process.pid, signal.SIGKILL)
+                process.wait()
+                raise DocumentError('PDF conversion timed out.', 504) from error
+            if process.returncode or not output.is_file():
+                raise DocumentError('PDF browser failed to produce a document.', 503)
+            if output.stat().st_size > self.options.maxOutputBytes:
+                raise DocumentError('Generated document exceeds size limit.', 413)
+            return output.read_bytes()
+
     def convert(self, method, format: str) -> bytes:
         if not self.slots.acquire(blocking=False):
             raise DocumentError('Document converters are busy. Retry shortly.', 429)
@@ -153,6 +202,8 @@ class MethodDocumentConverter:
                 result = self.pandoc(source, '-f', 'json', '-t', 'markdown+tex_math_dollars', '--wrap=none', deadline=deadline)
             elif format == 'docx':
                 result = self.pandoc(source, '-f', 'json', '-t', 'docx', '-o', '-', deadline=deadline)
+            elif format == 'pdf':
+                result = self.pdf(source, deadline)
             else:
                 raise DocumentError('This document format is not configured.', 503)
             if len(result) > self.options.maxOutputBytes:
