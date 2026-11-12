@@ -24,10 +24,8 @@ LOCAL_RESOURCE_ROOT = BASE_DIR / 'local'
 # Keep this outside static datasets and include it in private backups.
 ORIGINAL_FILES_ROOT = None
 
-# Optional method documents; install requirements-documents.txt, Pandoc and Chromium.
-# Override executable paths and limits only in deployment settings.
-METHOD_DOCUMENTS = {'pandoc': 'pandoc', 'chromium': 'chromium',
-                    'concurrency': 2, 'timeoutSeconds': 30}
+# Method Markdown downloads need no external converter.
+METHOD_DOCUMENTS = {'maxInputBytes': 2_000_000, 'maxOutputBytes': 20_000_000}
 
 EXTERNAL_DATABASE_BASEURL = {
     'igem': 'https://api.registry.igem.org/v1'
