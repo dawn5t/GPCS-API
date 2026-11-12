@@ -1,6 +1,8 @@
 import os
 import io
 import zipfile
+import base64
+from pathlib import Path
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -12,24 +14,28 @@ from infrastructure.config.Service import BaseServiceConfig
 from infrastructure.versioning.Datetime import Date
 from model.method.Method import BaseMethod
 from model.method.Operation import BaseOperation, BaseOperatingStep
+from infrastructure.reference.Reference import LinkReference
+from infrastructure.reference.ReferenceCollection import ReferenceList
 from service import method
 
 
 class MethodDocumentHTTPTests(unittest.TestCase):
     def setUp(self):
         folder = self.enterContext(tempfile.TemporaryDirectory())
+        self.folder = folder
         config = BaseServiceConfig(staticResourcePath=folder, temporaryResourcePath=folder)
         MethodQuery(config).repository.deposit(BaseMethod(1, '中文方法', BaseOperation([
             BaseOperatingStep('第一步', r'Measure $x_i^2$.'),
             BaseOperatingStep('第二步', 'Keep the sample at 37 C.')]), date=Date.fromString('2025-01-01'), author='张'))
         self.config = config
+        self.options = {'pandoc': os.environ.get('GPCS_TEST_PANDOC', 'pandoc'),
+                        'chromium': os.environ.get('GPCS_TEST_CHROMIUM', 'chromium')}
         app = FastAPI()
 
         @app.middleware('http')
         async def context(request: Request, call_next):
             request.state.context = SimpleNamespace(config=lambda: config,
-                methodDocumentOptions=lambda: {'pandoc': os.environ.get('GPCS_TEST_PANDOC', 'pandoc'),
-                    'chromium': os.environ.get('GPCS_TEST_CHROMIUM', 'chromium')})
+                methodDocumentOptions=lambda: self.options)
             return await call_next(request)
         app.include_router(method.router)
         self.client = self.enterContext(TestClient(app))
@@ -83,3 +89,60 @@ class MethodDocumentHTTPTests(unittest.TestCase):
         response = self.client.get('/method/document/2?format=md')
         self.assertEqual(response.status_code, 422, response.text)
         self.assertIn('Image step', response.json()['detail'])
+
+    @unittest.skipUnless(os.environ.get('GPCS_TEST_CHROMIUM') and os.environ.get('GPCS_TEST_PANDOC'), 'Set both converter paths')
+    def test_shared_rich_sample_in_all_three_formats(self):
+        from PIL import Image
+        from pypdf import PdfReader
+        buffer = io.BytesIO()
+        Image.new('RGB', (120, 40), '#176f60').save(buffer, 'PNG')
+        image = base64.b64encode(buffer.getvalue()).decode('ascii')
+        description = r'''中文说明，保留公式 $x_i^2 + \nu$。
+
+$$\frac{a_1 + b^2}{c}$$
+
+$$\begin{pmatrix}1 & 2 \\ 3 & 4\end{pmatrix}$$
+
+| Reagent | Value |
+| --- | --- |
+| Buffer | 10 |
+
+`$code$` and prices $5 and $10.
+'''
+        description += '\n![Sample image](data:image/png;base64,' + image + ')\n'
+        method = BaseMethod(3, '中文综合方法', BaseOperation([
+            BaseOperatingStep('步骤一', description), BaseOperatingStep('步骤二', 'Finish the experiment.')]),
+            date=Date.fromString('2025-01-01'), author='张',
+            references=ReferenceList([LinkReference('https://example.org/protocol')]))
+        MethodQuery(self.config).repository.deposit(method)
+        for format in ('md', 'docx', 'pdf'):
+            with self.subTest(format=format):
+                response = self.client.get('/method/document/3', params={'format': format})
+                self.assertEqual(response.status_code, 200, response.text[:500])
+                if format == 'md':
+                    self.assertIn(r'\nu', response.text)
+                    self.assertIn('data:image/png;base64,', response.text)
+                    self.assertIn('example.org/protocol', response.text)
+                elif format == 'docx':
+                    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+                        xml = archive.read('word/document.xml').decode('utf-8')
+                        self.assertIn('m:f', xml)
+                        self.assertIn('m:m', xml)
+                        self.assertIn('w:tbl', xml)
+                        self.assertTrue(any(name.startswith('word/media/') for name in archive.namelist()))
+                        self.assertIn('example.org/protocol', archive.read('word/_rels/document.xml.rels').decode('utf-8'))
+                else:
+                    pdf = PdfReader(io.BytesIO(response.content))
+                    text = '\n'.join(page.extract_text() for page in pdf.pages)
+                    self.assertIn('中文综合方法', text)
+                    self.assertIn('步骤二', text)
+                    self.assertIn('$5 and $10', text)
+                    self.assertTrue(any(page.images for page in pdf.pages))
+                if os.environ.get('GPCS_DOCUMENT_PROOF_DIR'):
+                    Path(os.environ['GPCS_DOCUMENT_PROOF_DIR'], f'method-rich.{format}').write_bytes(response.content)
+
+    def test_missing_converter_and_input_limit_have_distinct_status(self):
+        self.options['pandoc'] = str(Path(self.folder) / 'missing-gpcs-pandoc.exe')
+        self.assertEqual(self.client.get('/method/document/1?format=md').status_code, 503)
+        self.options['maxInputBytes'] = 1
+        self.assertEqual(self.client.get('/method/document/1?format=md').status_code, 413)
