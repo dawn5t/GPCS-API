@@ -5,7 +5,11 @@ Created on Sat Sep 20 16:46:58 2025
 @author: Tz Wang <wangtianze23@mails.ucas.ac.cn>
 """
 
-from fastapi import APIRouter, Request, HTTPException, UploadFile, Depends
+from fastapi import APIRouter, Request, HTTPException, UploadFile, Depends, Query
+from typing import Literal
+from pydantic import ConfigDict
+from application.query.ExperimentSearch import ExperimentCondition, ExperimentCursorExpired
+from infrastructure.relationship.Index import RelationshipIndexUnavailable
 from .catalog import CatalogRequest, catalogParameters
 from application.maintenance.RelationshipBatch import relationshipBatch
 from pydantic import BaseModel, Json
@@ -28,6 +32,69 @@ from .reference import Reference, getQueryReference, getUpdatingReference
 
 
 router = APIRouter(prefix = '/experiment', tags = ['experiment'])
+
+class SearchCondition(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True, allow_inf_nan=False)
+    field: str
+    op: Literal['eq', 'contains', 'lt', 'lte', 'gt', 'gte']
+    value: str | int | float
+    unit: str | None = None
+    scope: Literal['experiment', 'record', 'effective'] = 'effective'
+
+
+class SearchConditionEvidence(BaseModel):
+    name: str
+    value: str | int | float
+    unit: str
+    scope: Literal['experiment', 'record', 'context']
+    recordId: str | None
+
+
+class SearchExperiment(BaseModel):
+    experimentId: int
+    name: str
+    methodId: int | None
+    contextIds: list[int]
+    recordIds: list[str]
+    conditions: list[SearchConditionEvidence]
+
+
+class SearchResult(BaseModel):
+    items: list[SearchExperiment]
+    total: int
+    hasMore: bool
+    nextCursor: str | None
+    generation: str
+
+
+@router.get('/search', response_model=SearchResult)
+def search(request: Request, host: list[str] = Query(default=[]),
+           condition: list[str] = Query(default=[]),
+           pageSize: int = Query(default=20, ge=1, le=50),
+           cursor: str | None = Query(default=None, max_length=8192)) -> SearchResult:
+    try:
+        conditions = []
+        if len(condition) > 3:
+            raise ValueError('At most three conditions are accepted.')
+        for text in condition:
+            parsed = SearchCondition.model_validate_json(text)
+            conditions.append(ExperimentCondition(parsed.field, parsed.op, parsed.value, parsed.unit, parsed.scope))
+        result = ExperimentQuery(request.state.context.config()).search(host, conditions, pageSize, cursor)
+    except ExperimentCursorExpired as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except RelationshipIndexUnavailable as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return SearchResult(items=[SearchExperiment(
+        experimentId=item.experimentId, name=item.name, methodId=item.methodId,
+        contextIds=item.contextIds, recordIds=item.recordIds,
+        conditions=[SearchConditionEvidence(name=value.name, value=value.value,
+                    unit=value.unit, scope=value.scope, recordId=value.recordId)
+                    for value in item.conditions]) for item in result.items],
+        total=result.total, hasMore=result.hasMore,
+        nextCursor=result.nextCursor, generation=result.generation)
+
 
 class Experiment(BaseModel):
     ID: int
