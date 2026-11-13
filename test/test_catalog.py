@@ -19,6 +19,7 @@ from application.query.Context import ContextQuery
 from application.query.Experiment import ExperimentQuery
 from model.context.Context import BaseContext
 from model.experiment.Experiment import BaseExperiment
+from test_infrastructure.relationship.fixtures import makeDataset
 
 
 class CatalogHTTPTests(unittest.TestCase):
@@ -33,7 +34,8 @@ class CatalogHTTPTests(unittest.TestCase):
 
         @app.middleware('http')
         async def context(request: Request, call_next):
-            request.state.context = SimpleNamespace(config=lambda: self.config)
+            request.state.context = SimpleNamespace(config=lambda: self.config,
+                                                    allowCommand=lambda: True)
             return await call_next(request)
 
         app.include_router(method.router)
@@ -81,6 +83,62 @@ class CatalogHTTPTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual([item['ID'] for item in response.json()['items']], [4])
 
+    def test_legacy_filter_ignores_syntax_spaces(self):
+        for expression in ['name=Method 1', 'name = Method 1', 'name=Method 1 ']:
+            with self.subTest(expression=expression):
+                response = self.client.get('/method/view', params={'filter': expression})
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual([item['ID'] for item in response.json()['items']], [1])
+
+    def test_legacy_filter_spaces_and_numeric_names_across_catalogs(self):
+        fixtures = [
+            ('method', MethodQuery, BaseMethod(4, '001', BaseOperation([]))),
+            ('context', ContextQuery, BaseContext(4, 'translation', 'Yeast', name='001')),
+            ('experiment', ExperimentQuery, BaseExperiment(4, name='001')),
+            ('part', PartQuery, BasePart(4, RbsFunctionality(), name='001',
+                                         sequence=PartSequence('ATGC'))),
+        ]
+        for entity, query, item in fixtures:
+            query(self.config).repository.deposit(item)
+            for expression in ['name = 001 ', 'name # 001 ', 'ID = 4 ']:
+                with self.subTest(entity=entity, expression=expression):
+                    response = self.client.get(f'/{entity}/view', params={'filter': expression})
+                    self.assertEqual(response.status_code, 200, response.text)
+                    self.assertEqual([row['ID'] for row in response.json()['items']], [4])
+
+    def test_structured_search_preserves_significant_spaces(self):
+        repository = MethodQuery(self.config).repository
+        repository.deposit(BaseMethod(4, 'prefix Method suffix', BaseOperation([])))
+        repository.deposit(BaseMethod(5, 'prefixMethodsuffix', BaseOperation([])))
+        response = self.client.get('/method/view', params={
+            'searchField': 'name', 'searchText': ' Method '})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual([row['ID'] for row in response.json()['items']], [4])
+
+    def test_standard_context_types_agree_after_metadata_edit(self):
+        repository = ContextQuery(self.config).repository
+        kinds = ['replication', 'transcription', 'translation', 'other']
+        for ID, kind in enumerate(kinds, 1):
+            repository.deposit(BaseContext(ID, kind, 'Synthetic host', name='Before edit'))
+            response = self.client.post('/context/update', json={
+                'ID': ID, 'metadata': [{'ID': 1, 'value': 'Edited host'},
+                                      {'ID': 2, 'value': 'Edited name'},
+                                      {'ID': 3, 'value': kind}], 'references': []})
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.json()['message'], '')
+            detail = self.client.get(f'/context/detail/{ID}').json()
+            self.assertEqual((detail['type'], detail['name'], detail['host']),
+                             (kind, 'Edited name', 'Edited host'))
+        self.assertEqual(self.client.get('/context/facets').json()['types'], sorted(kinds))
+        for ID, kind in enumerate(kinds, 1):
+            for params in [{'types': kind}, {'searchField': 'contextType', 'searchText': kind},
+                           {'filter': f'contextType={kind}'}]:
+                with self.subTest(kind=kind, params=params):
+                    response = self.client.get('/context/view', params=params)
+                    self.assertEqual(response.status_code, 200, response.text)
+                    self.assertEqual([row['ID'] for row in response.json()['items']], [ID])
+                    self.assertEqual(response.json()['pagination']['itemCount'], 1)
+
     def test_context_facets_include_hosts_outside_first_page(self):
         repository = ContextQuery(self.config).repository
         repository.deposit(BaseContext(1, 'replication', 'E. coli', name='One'))
@@ -94,7 +152,6 @@ class CatalogHTTPTests(unittest.TestCase):
         self.assertEqual([item['ID'] for item in filtered.json()['items']], [2])
 
     def test_relationship_id_search_uses_membership_for_new_and_legacy_queries(self):
-        from test_infrastructure.relationship.fixtures import makeDataset
         folder = self.enterContext(tempfile.TemporaryDirectory())
         self.config, _ = makeDataset(folder)
         for entity, expected in [('context', [1, 2]), ('experiment', [1, 3])]:

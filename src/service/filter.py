@@ -41,5 +41,5 @@ class FilterParser:
                 raise HTTPException(status_code=422, detail='Invalid filter expression.')
             result.append(QueryFilter(name=match[1].strip(), operator=match[2],
                                       value=FilterParser.detectNumeral(match[3].strip())
-                                      if detectNumbers else match[3]))
+                                      if detectNumbers else match[3].strip()))
         return result
