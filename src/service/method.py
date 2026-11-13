@@ -5,7 +5,7 @@ Created on Mon Jan 26 11:32:37 2026
 @author: Tz Wang <wangtianze23@mails.ucas.ac.cn>
 """
 
-from fastapi import APIRouter, Request, HTTPException, UploadFile, Depends
+from fastapi import APIRouter, Request, HTTPException, UploadFile, Depends, Query
 from fastapi.responses import Response
 from typing import Literal
 from workflows.method_documents import DocumentError, DocumentOptions, markdownDocument
@@ -13,6 +13,8 @@ from .catalog import CatalogRequest, catalogParameters
 from application.maintenance.RelationshipBatch import relationshipBatch
 from pydantic import BaseModel, Json
 from application.query.Method import MethodQuery
+from application.query.MethodSearch import MethodCursorExpired
+from infrastructure.relationship.Index import RelationshipIndexUnavailable
 from application.query.Filter import QueryFilter
 from application.query.Pagination import PaginationOption
 from application.registration.Method import \
@@ -32,6 +34,45 @@ from .reference import Reference, getQueryReference, getUpdatingReference
 
 
 router = APIRouter(prefix = '/method', tags = ['method'])
+
+class SearchStep(BaseModel):
+    index: int
+    name: str
+    description: str
+
+
+class SearchMethod(BaseModel):
+    methodId: int
+    name: str
+    steps: list[SearchStep]
+
+
+class SearchResult(BaseModel):
+    items: list[SearchMethod]
+    total: int
+    hasMore: bool
+    nextCursor: str | None
+    generation: str
+
+
+@router.get('/search', response_model=SearchResult)
+def search(request: Request, text: str = Query(min_length=1, max_length=512),
+           pageSize: int = Query(default=20, ge=1, le=50),
+           cursor: str | None = Query(default=None, max_length=2048)) -> SearchResult:
+    try:
+        result = MethodQuery(request.state.context.config()).search(text, pageSize, cursor)
+    except MethodCursorExpired as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except RelationshipIndexUnavailable as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return SearchResult(items=[SearchMethod(methodId=item.methodId, name=item.name,
+        steps=[SearchStep(index=step.index, name=step.name, description=step.description)
+               for step in item.steps]) for item in result.items],
+        total=result.total, hasMore=result.hasMore, nextCursor=result.nextCursor,
+        generation=result.generation)
+
 
 @router.get('/document/{ID}')
 async def downloadDocument(request: Request, ID: int, format: Literal['md'] = 'md'):
