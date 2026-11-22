@@ -9,7 +9,7 @@ from fastapi import APIRouter, Request, HTTPException, UploadFile, Depends, Quer
 from typing import Literal
 from pydantic import ConfigDict
 from application.query.ExperimentSearch import ExperimentCondition, ExperimentCursorExpired
-from infrastructure.relationship.Index import RelationshipIndexUnavailable
+from infrastructure.relationship.Index import RelationshipIndexUnavailable, RelationshipNotFound
 from .catalog import CatalogRequest, catalogParameters
 from application.maintenance.RelationshipBatch import relationshipBatch
 from pydantic import BaseModel, Json
@@ -32,6 +32,32 @@ from .reference import Reference, getQueryReference, getUpdatingReference
 
 
 router = APIRouter(prefix = '/experiment', tags = ['experiment'])
+
+
+class ExperimentSummary(BaseModel):
+    ID: int
+    name: str
+    recordCount: int
+
+
+class ExperimentSummaries(BaseModel):
+    generation: str
+    items: list[ExperimentSummary]
+
+
+@router.get('/summaries', response_model=ExperimentSummaries)
+def summaries(request: Request, ID: list[int] = Query(min_length=1, max_length=50)) -> ExperimentSummaries:
+    try:
+        result = ExperimentQuery(request.state.context.config()).summaries(ID)
+    except RelationshipNotFound as error:
+        raise HTTPException(status_code=404, detail={'code':'object_not_found', 'message':str(error)}) from error
+    except RelationshipIndexUnavailable as error:
+        raise HTTPException(status_code=503, detail={'code':'relationship_index_unavailable', 'message':str(error)}) from error
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail={'code':'invalid_summary_query', 'message':str(error)}) from error
+    return ExperimentSummaries(generation=result.generation,
+        items=[ExperimentSummary(ID=item.ID, name=item.name, recordCount=item.recordCount) for item in result.items])
+
 
 class SearchCondition(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True, allow_inf_nan=False)
