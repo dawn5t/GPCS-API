@@ -1,8 +1,5 @@
 from datetime import datetime, timezone
-import hashlib
-from inspect import iscoroutinefunction
 import json
-import os
 from time import perf_counter
 from typing import Annotated, Literal
 
@@ -17,7 +14,9 @@ from application.query.PartSelectionExport import (
     PartSelectionExportQuery, RelationMode, SelectionExportLimits, SelectionIssue, SelectionRecord,
 )
 from infrastructure.relationship.Index import RelationshipIndexUnavailable
+from .bounded_json import ResponseBodyTooLarge, encodeBoundedJSON
 from .context import ContextDetail, contextDetail
+from .dataset_read import datasetIdentity, existingDatasetReadConfig
 from .experiment import ExperimentDetail, ExperimentRecord, experimentDetail
 from .method import MethodDetail, methodDetail
 from .part import PartDetail, partDetail
@@ -26,7 +25,6 @@ from .part import PartDetail, partDetail
 router = APIRouter(prefix="/export/part-selection", tags=["selection export"])
 _NO_STORE = {"Cache-Control": "no-store"}
 _MAX_ROOTS = 2048
-_JSON = json.JSONEncoder(ensure_ascii=False, allow_nan=False, separators=(",", ":"))
 
 
 class SelectionRequest(BaseModel):
@@ -93,14 +91,8 @@ def _failure(status: int, code: str, **details) -> HTTPException:
 
 
 def _readConfig(request: Request):
-    context = request.state.context
-    if request.headers.get("Authorization"):
-        authorize = getattr(settings, "PART_SELECTION_READ_AUTHORIZER", None)
-        if (not context.contextID or not callable(authorize) or iscoroutinefunction(authorize)
-                or authorize(request, context.contextID) is not True):
-            raise _failure(403, "selection_read_denied")
     try:
-        return context.existingReadConfig()
+        return existingDatasetReadConfig(request, getattr(settings, "PART_SELECTION_READ_AUTHORIZER", None))
     except PermissionError as error:
         raise _failure(403, "selection_read_denied") from error
     except (FileNotFoundError, OSError, ValueError) as error:
@@ -108,9 +100,7 @@ def _readConfig(request: Request):
 
 
 def _dataVersion(config, generation: str, preferences: str) -> DataVersion:
-    # Namespaces are authorized before fingerprinting. This digest is an identity, not a credential.
-    dataset = hashlib.sha256(os.path.normcase(config.staticResource.staticPath).encode("utf-8")).hexdigest()
-    return DataVersion(dataset=dataset, indexVersion=generation, strengthPreferencesVersion=preferences)
+    return DataVersion(dataset=datasetIdentity(config), indexVersion=generation, strengthPreferencesVersion=preferences)
 
 
 async def _requestData(request: Request) -> SelectionRequest:
@@ -145,14 +135,12 @@ class _ResponseBudget:
         self.remaining = self.maximum
 
     def encode(self, model: BaseModel) -> bytes:
-        body = bytearray()
-        for value in _JSON.iterencode(model.model_dump(mode="json")):
-            encoded = value.encode("utf-8")
-            if len(body) + len(encoded) > self.remaining:
-                raise _failure(413, "selection_response_too_large")
-            body.extend(encoded)
+        try:
+            body = encodeBoundedJSON(model, self.remaining)
+        except ResponseBodyTooLarge as error:
+            raise _failure(413, "selection_response_too_large") from error
         self.remaining -= len(body)
-        return bytes(body)
+        return body
 
     def response(self, metadata: SelectionMetadata, objects: dict[str, list[bytes]], readMs: float) -> Response:
         items = [self.encode(metadata)[:-1]]
