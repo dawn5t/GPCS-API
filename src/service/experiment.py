@@ -7,7 +7,7 @@ Created on Sat Sep 20 16:46:58 2025
 
 from fastapi import APIRouter, Request, HTTPException, UploadFile, Depends, Query
 from typing import Literal
-from pydantic import ConfigDict
+from pydantic import ConfigDict, Field
 from application.query.ExperimentSearch import ExperimentCondition, ExperimentCursorExpired
 from infrastructure.relationship.Index import RelationshipIndexUnavailable, RelationshipNotFound
 from .catalog import CatalogRequest, catalogParameters
@@ -85,19 +85,26 @@ class SearchExperiment(BaseModel):
     conditions: list[SearchConditionEvidence]
 
 
+class SearchConditionFieldCheck(BaseModel):
+    field: str
+    state: Literal['present', 'absent', 'unverified']
+
+
 class SearchResult(BaseModel):
     items: list[SearchExperiment]
     total: int
     hasMore: bool
     nextCursor: str | None
     generation: str
+    conditionFieldChecks: list[SearchConditionFieldCheck] = Field(default_factory=list)
 
 
-@router.get('/search', response_model=SearchResult)
+@router.get('/search', response_model=SearchResult, response_model_exclude_unset=True)
 def search(request: Request, host: list[str] = Query(default=[]),
            condition: list[str] = Query(default=[]),
            pageSize: int = Query(default=20, ge=1, le=50),
-           cursor: str | None = Query(default=None, max_length=8192)) -> SearchResult:
+           cursor: str | None = Query(default=None, max_length=8192),
+           checkConditionFields: bool = Query(default=False)) -> SearchResult:
     try:
         conditions = []
         if len(condition) > 3:
@@ -105,14 +112,15 @@ def search(request: Request, host: list[str] = Query(default=[]),
         for text in condition:
             parsed = SearchCondition.model_validate_json(text)
             conditions.append(ExperimentCondition(parsed.field, parsed.op, parsed.value, parsed.unit, parsed.scope))
-        result = ExperimentQuery(request.state.context.config()).search(host, conditions, pageSize, cursor)
+        result = ExperimentQuery(request.state.context.config()).search(
+            host, conditions, pageSize, cursor, checkConditionFields=checkConditionFields)
     except ExperimentCursorExpired as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     except RelationshipIndexUnavailable as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
-    return SearchResult(items=[SearchExperiment(
+    response = SearchResult(items=[SearchExperiment(
         experimentId=item.experimentId, name=item.name, methodId=item.methodId,
         contextIds=item.contextIds, recordIds=item.recordIds,
         conditions=[SearchConditionEvidence(name=value.name, value=value.value,
@@ -120,6 +128,12 @@ def search(request: Request, host: list[str] = Query(default=[]),
                     for value in item.conditions]) for item in result.items],
         total=result.total, hasMore=result.hasMore,
         nextCursor=result.nextCursor, generation=result.generation)
+    if result.conditionFieldChecks is not None:
+        response.conditionFieldChecks = [
+            SearchConditionFieldCheck(field=check.field, state=check.state)
+            for check in result.conditionFieldChecks
+        ]
+    return response
 
 
 class Experiment(BaseModel):
