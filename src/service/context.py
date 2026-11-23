@@ -107,7 +107,10 @@ async def viewDetail(request: Request, ID: int) -> ContextDetail:
     if not service.exists(ID):
         raise HTTPException(status_code = 404)
     
-    result = service.viewDetail(ID)
+    return contextDetail(service.viewDetail(ID))
+
+
+def contextDetail(result) -> ContextDetail:
     return ContextDetail(ID = result.ID, name = result.name, 
                          type = result.contextType, host = result.host, 
                          unit = None if result.unit is None 

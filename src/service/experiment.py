@@ -227,19 +227,19 @@ async def viewDetail(request: Request, ID: int) -> ExperimentDetail:
     if not service.exists(ID):
         raise HTTPException(status_code = 404)
     
-    result = service.viewDetail(ID)
+    return experimentDetail(service.viewDetail(ID))
+
+
+def experimentDetail(result, detailType: type[ExperimentDetail] = ExperimentDetail) -> ExperimentDetail:
     globalEnvironment = [Measure.fromModel(X) 
                          for X in result.globalEnvironment]
-    records = [ExperimentRecord(ID = X.ID, name = X.measure.name, 
-                                measure = Measure.fromModel(X.measure), 
-                                value = X.measure.value, unit = X.measure.unit,
-                                sampleID = X.sampleID, 
-                                contextID = X.contextID, partIDs = X.partIDs, 
-                                environment = [Measure.fromModel(Y) 
-                                               for Y in X.environment]) 
+    records = [dict(ID=X.ID, name=X.measure.name, measure=Measure.fromModel(X.measure),
+                    value=X.measure.value, unit=X.measure.unit, sampleID=X.sampleID,
+                    contextID=X.contextID, partIDs=X.partIDs,
+                    environment=[Measure.fromModel(Y) for Y in X.environment])
                for X in result.records]
     references = [getQueryReference(X) for X in result.references]
-    return ExperimentDetail(ID = result.ID, name = result.name, 
+    return detailType(ID = result.ID, name = result.name,
                             date = result.date, author = result.author, 
                             globalEnvironment = globalEnvironment, 
                             methodID = result.methodID, records = records, 

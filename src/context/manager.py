@@ -8,6 +8,7 @@ Created on Fri Sep 19 20:49:06 2025
 """
 
 import os
+from pathlib import Path
 import shutil
 import tempfile
 import settings
@@ -94,10 +95,26 @@ class BaseContextManager:
             A BaseServiceConfig holding the configuration for the backend 
             services.
         """
-        return BaseServiceConfig(staticResourcePath = 
-                                 self.staticResourcePath(), 
-                                 temporaryResourcePath = 
-                                 self.temporaryResourcePath(), 
+        return self._config(self.staticResourcePath(), self.temporaryResourcePath())
+
+    def existingReadConfig(self) -> BaseServiceConfig:
+        """Resolve an existing dataset after the deployment's read authorization."""
+        root = Path(self._resourceRoot()).resolve()
+        if Path(self.prefix).name != self.prefix or self.prefix in ("", ".", ".."):
+            raise PermissionError("Invalid dataset scope.")
+        namespace = root / self.prefix
+        dataset = namespace.resolve()
+        if dataset != namespace or dataset.parent != root:
+            raise PermissionError("Invalid dataset scope.")
+        if not dataset.is_dir():
+            raise FileNotFoundError("Dataset is unavailable.")
+        return self._config(str(dataset), "")
+
+    def _config(self, staticPath, temporaryPath) -> BaseServiceConfig:
+        return BaseServiceConfig(staticResourcePath =
+                                 staticPath,
+                                 temporaryResourcePath =
+                                 temporaryPath,
                                  subprocessCommandPrefix = 
                                  self.subprocessCommandPrefix(), 
                                  locale = self.currentLocale(),
@@ -166,19 +183,18 @@ class BaseContextManager:
         str
             A string representing the path to the static resource.
         """
-        if 'LOCAL_RESOURCE_ROOT' in dir(settings):
-            root = settings.LOCAL_RESOURCE_ROOT
-        else:
-            root = os.path.abspath(os.path.join(os.path.dirname(__file__), 
-                                                os.path.pardir,os.path.pardir))
-        
-        path = os.path.join(root, self.prefix)
+        path = os.path.join(self._resourceRoot(), self.prefix)
         if not os.path.exists(path):
             os.makedirs(path)
             self.createStaticResource(path)
         if os.path.exists(path):
             return path
         raise Exception('Failed locating resources.')
+
+    @staticmethod
+    def _resourceRoot():
+        return getattr(settings, 'LOCAL_RESOURCE_ROOT',
+                       Path(__file__).resolve().parents[2])
 
     def temporaryResourcePath(self) -> str:
         """

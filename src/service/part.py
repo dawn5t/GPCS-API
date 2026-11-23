@@ -132,7 +132,11 @@ async def viewDetail(request: Request, ID: int) -> PartDetail:
         result = service.viewDetail(ID)
     except UnsupportedSequenceData as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
-    properties, strengthDisplayDefault, strengthSummary = _strengthData(config, result)
+    return partDetail(config, result)
+
+
+def partDetail(config, result, preferences=None) -> PartDetail:
+    properties, strengthDisplayDefault, strengthSummary = _strengthData(config, result, preferences)
     regions = [PartRegion(start = X.start, stop = X.stop, 
                           annotation = X.annotation) 
                for X in result.sequence.regions]

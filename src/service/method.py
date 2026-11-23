@@ -158,7 +158,10 @@ async def viewDetail(request: Request, ID: int) -> MethodDetail:
     if not service.exists(ID):
         raise HTTPException(status_code = 404)
     
-    result = service.viewDetail(ID)
+    return methodDetail(service.viewDetail(ID))
+
+
+def methodDetail(result) -> MethodDetail:
     operations = [OperatingStep(name = X.name, description = X.description) 
                   for X in result.operations]
     references = [getQueryReference(X) for X in result.references]
