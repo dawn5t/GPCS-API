@@ -18,6 +18,7 @@ from model.method.Operation import BaseOperation
 
 PREPARE = "/export/part-selection/prepare"
 VERSION = "/export/part-selection/version"
+BATCH_HEADERS = {"X-GPCS-Selection-Batches": "1"}
 
 
 @pytest.fixture
@@ -50,6 +51,124 @@ def selection_client(tmp_path, monkeypatch):
 
 def prepare(client, roots, mode="direct", **kwargs):
     return client.post(PREPARE, json={"rootPartIDs": roots, "relationMode": mode}, **kwargs)
+
+
+def read_batch(client, plan, entity, ids, headers=None):
+    return client.post(PREPARE, json={
+        **plan["scope"], "batch": {"entity": entity, "ids": ids, "dataVersion": plan["dataVersion"]},
+    }, headers={**BATCH_HEADERS, **(headers or {})})
+
+
+def test_opt_in_returns_plan_then_exact_version_batches(selection_client, monkeypatch):
+    from service.part_selection_export import settings
+
+    client, _, tmp_path = selection_client
+    normal = prepare(client, [3], "context-expanded")
+    assert normal.status_code == 200 and "kind" not in normal.json()
+    assert prepare(client, [3], "context-expanded", headers=BATCH_HEADERS).json()["expected"] == normal.json()["expected"]
+    # Core can prepare the whole selection; its exact encoded response cannot fit.
+    monkeypatch.setattr(settings, "PART_SELECTION_RESPONSE_BYTES", len(normal.content) - 1, raising=False)
+    assert prepare(client, [3], "context-expanded").status_code == 413
+    planned = prepare(client, [3], "context-expanded", headers=BATCH_HEADERS)
+    assert planned.status_code == 200, planned.text
+    plan = planned.json()
+    assert plan["kind"] == "batch-plan"
+    assert plan["dataVersion"] == normal.json()["dataVersion"]
+    assert plan["expected"] == normal.json()["expected"]
+    assert plan["experimentEvidence"][1]["records"] == [[0, "11", 2, None, [[3, "context", 2]]]]
+    assert plan["directExpected"] == {"experiments": [1], "contexts": [2], "methods": [99]}
+    assert int(planned.headers["X-GPCS-Selection-Bytes"]) == len(planned.content)
+    rows = []
+    for entity, ids in (("parts", [3]), ("experiments", [1]), ("experiments", [2]),
+                        ("contexts", [2]), ("methods", [99])):
+        response = read_batch(client, plan, entity, ids)
+        assert response.status_code == 200, response.text
+        assert response.headers["Cache-Control"] == "no-store"
+        assert int(response.headers["X-GPCS-Selection-Bytes"]) == len(response.content)
+        body = response.json()
+        assert body["kind"] == "batch" and body["batch"] == {"entity": entity, "ids": ids}
+        assert body["dataVersion"] == plan["dataVersion"] and body["scope"] == plan["scope"]
+        if entity == "methods":
+            assert body["methods"] == []
+            assert [(issue["ID"], issue["code"]) for issue in body["issues"]] == [(99, "missing")]
+        else:
+            assert [item["ID"] for item in body[entity]] == ids
+        rows.extend(body["recordScope"])
+    assert rows == normal.json()["recordScope"]
+
+    config = BaseServiceConfig(staticResourcePath=str(tmp_path / "default"))
+    repository = BaseExperimentRepository(ExperimentDB(config.staticResource))
+    repository.deposit(repository.retrieveByID(1))
+    stale = read_batch(client, plan, "parts", [3])
+    assert stale.status_code == 409 and stale.json()["detail"]["code"] == "selection_source_changed"
+
+
+def test_batches_reauthorize_and_cannot_cross_datasets(selection_client, monkeypatch):
+    from service.part_selection_export import settings
+
+    client, allowed, tmp_path = selection_client
+    alpha = {"Authorization": "Context alpha"}
+    beta = {"Authorization": "Context beta"}
+    scope = prepare(client, [3], headers=alpha).json()
+    assert read_batch(client, scope, "parts", [3], alpha).json()["parts"][0]["name"] == "alpha part 3"
+    cross = read_batch(client, scope, "parts", [3], beta)
+    assert cross.status_code == 409 and set(cross.json()) == {"detail"}
+    no_capability = client.post(PREPARE, headers=alpha, json={
+        **scope["scope"], "batch": {"entity": "parts", "ids": [3], "dataVersion": scope["dataVersion"]},
+    })
+    assert no_capability.status_code == 422
+    assert read_batch(client, scope, "experiments", [2], alpha).status_code == 422
+    assert read_batch(client, scope, "parts", [3], {**alpha, "Authorization": "invalid"}).status_code == 403
+    assert read_batch(client, {**scope, "scope": {**scope["scope"], "rootPartIDs": [3, 11111]}},
+                      "parts", [3], alpha).status_code == 404
+    monkeypatch.setattr(settings, "PART_SELECTION_READ_LIMITS", {"maxLinks": 1}, raising=False)
+    assert read_batch(client, scope, "parts", [3], alpha).json()["detail"]["reason"] == "relationship_rows"
+    monkeypatch.setattr(settings, "PART_SELECTION_READ_LIMITS", {})
+    (tmp_path / "alpha" / "strength-display.json").write_text('{"version":1,"rules":[]}', encoding="utf-8")
+    assert read_batch(client, scope, "parts", [3], alpha).status_code == 409
+    scope = prepare(client, [3], headers=alpha).json()
+    allowed.remove("alpha")
+    assert read_batch(client, scope, "parts", [3], alpha).status_code == 403
+    state = iter((True, False))
+    monkeypatch.setattr(settings, "PART_SELECTION_READ_AUTHORIZER", lambda _request, _context: next(state))
+    revoked = read_batch(client, scope, "parts", [3], alpha)
+    assert revoked.status_code == 403 and set(revoked.json()) == {"detail"}
+
+
+def test_batch_context_projection_failure_preserves_coverage_semantics(selection_client, monkeypatch):
+    from service import part_selection_export
+
+    def invalid_context(_context):
+        raise ValueError("Context cannot be projected")
+
+    monkeypatch.setattr(part_selection_export, "contextDetail", invalid_context)
+    client, _, _ = selection_client
+    for root, coverage in ((3, "INCOMPLETE"), (4, "COMPLETE")):
+        single = prepare(client, [root]).json()
+        assert single["expected"]["contexts"] == [2] and single["contexts"] == []
+        assert single["relationshipCoverage"]["status"] == coverage
+        batch = read_batch(client, single, "contexts", [2]).json()
+        assert batch["issues"] == [issue for issue in single["issues"] if issue["entityType"] == "context"]
+        assert batch["coverageIssues"] == single["relationshipCoverage"]["issues"]
+
+
+def test_batch_contract_reports_limits_and_openapi_shapes(selection_client, monkeypatch):
+    from service.part_selection_export import settings
+
+    client, _, _ = selection_client
+    operation = client.get("/openapi.json").json()["paths"][PREPARE]["post"]
+    assert any(item["name"] == "X-GPCS-Selection-Batches" for item in operation["parameters"])
+    request = operation["requestBody"]["content"]["application/json"]["schema"]
+    assert "batch" in request["anyOf"][1]["properties"]
+    success = operation["responses"]["200"]["content"]["application/json"]["schema"]["anyOf"]
+    assert {item["$ref"].split("/")[-1] for item in success} == {
+        "SelectionResponse", "SelectionBatchPlanResponse", "SelectionBatchResponse",
+    }
+    scope = prepare(client, [3]).json()
+    monkeypatch.setattr(settings, "PART_SELECTION_RESPONSE_BYTES", 100, raising=False)
+    for outcome in (prepare(client, [3], headers=BATCH_HEADERS), read_batch(client, scope, "parts", [3])):
+        assert outcome.status_code == 413
+        assert outcome.json() == {"detail": {"code": "selection_response_too_large"}}
 
 
 def test_prepare_reuses_detail_fields_and_expansion_is_per_root(selection_client):
