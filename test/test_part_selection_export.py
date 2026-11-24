@@ -24,7 +24,8 @@ BATCH_HEADERS = {"X-GPCS-Selection-Batches": "1"}
 @pytest.fixture
 def selection_client(tmp_path, monkeypatch):
     if "settings" not in sys.modules and importlib.util.find_spec("settings") is None:
-        monkeypatch.setitem(sys.modules, "settings", ModuleType("settings"))
+        # Imported routes and middleware retain this settings module for the test process.
+        sys.modules["settings"] = ModuleType("settings")
     from context.middleware import BaseContextMiddleware
     from context.manager import settings
     from service import context, experiment, method, part, part_selection_export

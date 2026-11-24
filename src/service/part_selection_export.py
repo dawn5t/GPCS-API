@@ -1,9 +1,5 @@
 from dataclasses import dataclass
 from datetime import datetime, timezone
-import hashlib
-from inspect import iscoroutinefunction
-import json
-import os
 from time import perf_counter
 from typing import Annotated, Literal
 
@@ -21,7 +17,9 @@ from application.query.PartSelectionExport import (
 )
 from application.query.StrengthDisplay import StrengthDisplayPreferences
 from infrastructure.relationship.Index import RelationshipIndexUnavailable
+from .bounded_json import ResponseBodyTooLarge, encodeBoundedJSON
 from .context import ContextDetail, contextDetail
+from .dataset_read import datasetIdentity, existingDatasetReadConfig
 from .experiment import ExperimentDetail, ExperimentRecord, experimentDetail
 from .method import MethodDetail, methodDetail
 from .part import PartDetail, partDetail
@@ -30,7 +28,6 @@ from .part import PartDetail, partDetail
 router = APIRouter(prefix="/export/part-selection", tags=["selection export"])
 _NO_STORE = {"Cache-Control": "no-store"}
 _MAX_ROOTS = 2048
-_JSON = json.JSONEncoder(ensure_ascii=False, allow_nan=False, separators=(",", ":"))
 _BATCH_HEADER = "X-GPCS-Selection-Batches"
 _BYTES_HEADER = "X-GPCS-Selection-Bytes"
 SelectionID = Annotated[int, Field(strict=True, gt=0, le=2**53 - 1)]
@@ -172,23 +169,12 @@ def _failure(status: int, code: str, **details) -> HTTPException:
 
 
 def _readConfig(request: Request):
-    context = request.state.context
-    if request.headers.get("Authorization"):
-        authorize = getattr(settings, "PART_SELECTION_READ_AUTHORIZER", None)
-        if (not context.contextID or not callable(authorize) or iscoroutinefunction(authorize)
-                or authorize(request, context.contextID) is not True):
-            raise _failure(403, "selection_read_denied")
     try:
-        return context.existingReadConfig()
+        return existingDatasetReadConfig(request, getattr(settings, "PART_SELECTION_READ_AUTHORIZER", None))
     except PermissionError as error:
         raise _failure(403, "selection_read_denied") from error
     except (FileNotFoundError, OSError, ValueError) as error:
         raise _failure(404, "selection_dataset_unavailable") from error
-
-
-def _dataset(config) -> str:
-    # Namespaces are authorized before fingerprinting. This digest is an identity, not a credential.
-    return hashlib.sha256(os.path.normcase(config.staticResource.staticPath).encode("utf-8")).hexdigest()
 
 
 def _dataVersion(dataset: str, generation: str, preferences: str) -> DataVersion:
@@ -230,14 +216,12 @@ class _ResponseBudget:
         self.remaining = self.maximum
 
     def encode(self, model: BaseModel) -> bytes:
-        body = bytearray()
-        for value in _JSON.iterencode(model.model_dump(mode="json")):
-            encoded = value.encode("utf-8")
-            if len(body) + len(encoded) > self.remaining:
-                raise _failure(413, "selection_response_too_large")
-            body.extend(encoded)
+        try:
+            body = encodeBoundedJSON(model, self.remaining)
+        except ResponseBodyTooLarge as error:
+            raise _failure(413, "selection_response_too_large") from error
         self.remaining -= len(body)
-        return bytes(body)
+        return body
 
     def response(self, metadata: BaseModel, objects: dict[str, list[bytes]], readMs: float,
                  reportBytes: bool = False) -> Response:
@@ -360,7 +344,7 @@ def _batchResponse(config, dataset: str, data: BatchSelectionRequest, batch: Par
 
 def _prepare(request: Request, data: SelectionRequest, allowBatches: bool) -> Response:
     config = _readConfig(request)
-    dataset = _dataset(config)
+    dataset = datasetIdentity(config)
     started = datetime.now(timezone.utc)
     start = perf_counter()
     limits = SelectionExportLimits(**getattr(settings, "PART_SELECTION_READ_LIMITS", {}))
@@ -405,7 +389,7 @@ def _prepare(request: Request, data: SelectionRequest, allowBatches: bool) -> Re
                 raise
             response = _planResponse(dataset, plan, started, readMs)
 
-    if allowBatches and request.headers.get("Authorization") and _dataset(_readConfig(request)) != dataset:
+    if allowBatches and request.headers.get("Authorization") and datasetIdentity(_readConfig(request)) != dataset:
         raise _failure(409, "selection_source_changed")
     return response
 
@@ -431,4 +415,4 @@ def version(request: Request, response: Response) -> DataVersion:
     except RelationshipIndexUnavailable as error:
         raise _failure(503, "selection_index_unavailable") from error
     response.headers.update(_NO_STORE)
-    return _dataVersion(_dataset(config), current.generation, current.strengthPreferencesVersion)
+    return _dataVersion(datasetIdentity(config), current.generation, current.strengthPreferencesVersion)
