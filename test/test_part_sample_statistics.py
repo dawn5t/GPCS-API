@@ -12,6 +12,7 @@ from relationship_fixture import make_dataset
 CANDIDATES = "/part/3/sample-statistics/experiments"
 SAMPLES = "/part/3/experiments/1/sample-statistics"
 VERSION = "/part/3/sample-statistics/version"
+DEFAULT = "/part/3/sample-statistics/default"
 
 
 @pytest.fixture
@@ -95,7 +96,7 @@ def test_selected_experiment_and_version_share_scope_and_generation(sample_clien
     assert client.get(VERSION, params={"experimentID": 2}).status_code == 404
 
 
-def test_all_three_routes_recheck_whole_dataset_read_permission(sample_client, monkeypatch):
+def test_all_sample_routes_recheck_whole_dataset_read_permission(sample_client, monkeypatch):
     from context.manager import settings
 
     client, allowed, root = sample_client
@@ -105,7 +106,7 @@ def test_all_three_routes_recheck_whole_dataset_read_permission(sample_client, m
     assert client.get(SAMPLES, headers=alpha, params=params).is_success
     assert client.get(VERSION, headers=alpha, params={"experimentID": 1}).is_success
     allowed.remove("alpha")
-    urls = (CANDIDATES, SAMPLES + "?generation=" + page["generation"], VERSION + "?experimentID=1")
+    urls = (DEFAULT, CANDIDATES, SAMPLES + "?generation=" + page["generation"], VERSION + "?experimentID=1")
     for url in urls:
         assert client.get(url, headers=alpha).status_code == 403
     monkeypatch.setattr(settings, "PART_SAMPLE_STATISTICS_PUBLIC_DEFAULT", False, raising=False)
@@ -116,6 +117,24 @@ def test_all_three_routes_recheck_whole_dataset_read_permission(sample_client, m
     for url in urls:
         assert client.get(url, headers=alpha).status_code == 403
     assert not (root / "locale").exists()
+
+
+def test_default_for_raw_records_is_a_scoped_empty_summary(sample_client):
+    client, _, _ = sample_client
+    versions = []
+    for context in ("alpha", "beta"):
+        headers = {"Authorization": "Context " + context}
+        response = client.get(DEFAULT, headers=headers)
+        assert response.status_code == 200, response.text
+        assert response.headers["cache-control"] == "no-store"
+        version = client.get(CANDIDATES, headers=headers).json()["dataVersion"]
+        assert response.json() == {"partID": 3, "status": "empty", "hasExperiments": True, "summary": None, "dataVersion": version}
+        versions.append(version["dataset"])
+    assert versions[0] != versions[1]
+    unrelated = client.get("/part/999004/sample-statistics/default")
+    assert unrelated.status_code == 200, unrelated.text
+    assert unrelated.json()["hasExperiments"] is False
+    assert unrelated.json()["summary"] is None
 
 
 def test_candidate_budget_checks_source_rows_and_response(sample_client, monkeypatch):

@@ -59,6 +59,39 @@ class SampleExperimentPage(AssociationResult):
     dataVersion: SampleDataVersion
 
 
+class DefaultStrengthGroup(BaseModel):
+    model_config = ConfigDict(from_attributes=True, allow_inf_nan=False)
+    id: str = Field(validation_alias="groupID")
+    status: Literal["ready"] = "ready"
+    measurementName: str
+    sourceUnit: str | None
+    condition: str | None
+    contextID: int | None
+    contextName: str | None
+    host: str | None
+    medium: str | None
+    cultureHours: int | None
+    conditionConflict: bool = False
+    conditionInterpreted: bool = False
+    mean: StrictInt | StrictFloat
+    n: int = Field(gt=0)
+
+
+class DefaultStrengthSummary(BaseModel):
+    experimentID: int
+    experimentName: str | None
+    methodID: int | None
+    group: DefaultStrengthGroup
+
+
+class DefaultStrengthResult(BaseModel):
+    partID: int
+    hasExperiments: bool
+    dataVersion: SampleDataVersion
+    status: Literal["ready", "empty", "incomplete"]
+    summary: DefaultStrengthSummary | None
+
+
 class SampleCondition(BaseModel):
     model_config = ConfigDict(from_attributes=True, allow_inf_nan=False)
     name: str
@@ -104,6 +137,8 @@ class SampleGroup(BaseModel):
     conditions: list[SampleCondition]
     medium: str | None
     cultureHours: int | None
+    conditionConflict: bool = False
+    conditionInterpreted: bool = False
     status: Literal["ready", "empty", "records_only", "incomplete"]
     n: int | None
     mean: StrictInt | StrictFloat | None
@@ -181,6 +216,30 @@ def _response(result: BaseModel, started: float) -> Response:
     measured = (perf_counter() - started) * 1000
     return Response(encoded, media_type="application/json",
                     headers={"Server-Timing": f"sample-statistics;dur={measured:.2f}"})
+
+
+@router.get("/part/{ID}/sample-statistics/default", response_model=DefaultStrengthResult)
+def defaultStrength(request: Request, ID: PartID) -> Response:
+    started = perf_counter()
+    config, dataset, rule = _access(request)
+    activeRule = SampleStatisticsRule(rule.methodFingerprint) if rule is not None else None
+    try:
+        result = PartSampleStatisticsQuery(config, limits=_limits(), rule=activeRule).default(ID)
+    except SampleStatisticsSourceChanged as error:
+        raise _failure(409, "source_changed") from error
+    except SampleStatisticsScopeUnavailable as error:
+        raise _failure(404, "sample_statistics_scope_unavailable") from error
+    except RelationshipIndexUnavailable as error:
+        raise _failure(503, "sample_statistics_index_unavailable") from error
+    except ExportBudgetExceeded as error:
+        raise _budgetFailure(error) from error
+    candidate = result.candidate
+    summary = None if candidate is None else DefaultStrengthSummary(
+        experimentID=candidate.experimentID, experimentName=candidate.experimentName, methodID=candidate.methodID,
+        group=DefaultStrengthGroup.model_validate(candidate),
+    )
+    return _response(DefaultStrengthResult(partID=result.partID, dataVersion=_dataVersion(dataset, result.generation, rule),
+                                          status=result.status, hasExperiments=result.hasExperiments, summary=summary), started)
 
 
 @router.get("/part/{ID}/sample-statistics/experiments", response_model=SampleExperimentPage)
