@@ -24,6 +24,16 @@ LOCAL_RESOURCE_ROOT = BASE_DIR / 'local'
 # Keep this outside static datasets and include it in private backups.
 ORIGINAL_FILES_ROOT = None
 
+# Method Markdown downloads need no external converter.
+METHOD_DOCUMENTS = {'maxInputBytes': 2_000_000, 'maxOutputBytes': 20_000_000}
+
+# Enable anonymous sample statistics only for a dataset with public read access.
+PART_SAMPLE_STATISTICS_PUBLIC_DEFAULT = False
+# A private deployment may provide a synchronous callback granting whole-dataset reads.
+PART_SAMPLE_STATISTICS_READ_AUTHORIZER = None
+# Authorized dataset identities map to a rule version and an approved method fingerprint.
+PART_SAMPLE_STATISTICS_RULES = {}
+
 EXTERNAL_DATABASE_BASEURL = {
     'igem': 'https://api.registry.igem.org/v1'
 }

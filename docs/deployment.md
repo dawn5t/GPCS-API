@@ -16,6 +16,8 @@ python -m cli.rebuild_relationships --static-path /path/to/dataset
 
 运行环境需能导入 Core 的 `src`，路径填写实际数据集的 `config.staticResource.staticPath`。多数据集分别执行。索引维护要求见 Core 的 `docs/deployment.md`。
 
+启用方法 Markdown 导出时，按[方法文档导出说明](method-documents.md)核对字节限额和 Core 存储兼容性；无需外部转换器。
+
 ## 数据读取与默认强度
 
 旧序列数据由 Core 读取入口兼容处理，保存时采用新版表示。标注来源和历史按实际已有内容保留；没有保存过的内容不会自动补齐。若 API 返回标注数据相关的 422 错误，应核对源记录，修复前保留副本。标注操作说明见 Core 的 `docs/sequence-annotations.md`。

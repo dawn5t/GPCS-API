@@ -5,7 +5,12 @@ Created on Sat Sep 20 16:46:58 2025
 @author: Tz Wang <wangtianze23@mails.ucas.ac.cn>
 """
 
-from fastapi import APIRouter, Request, HTTPException, UploadFile
+from fastapi import APIRouter, Request, HTTPException, UploadFile, Depends, Query
+from typing import Literal
+from pydantic import ConfigDict, Field
+from application.query.ExperimentSearch import ExperimentCondition, ExperimentCursorExpired
+from infrastructure.relationship.Index import RelationshipIndexUnavailable, RelationshipNotFound
+from .catalog import CatalogRequest, catalogParameters
 from application.maintenance.RelationshipBatch import relationshipBatch
 from pydantic import BaseModel, Json
 from application.query.Experiment import ExperimentQuery
@@ -27,6 +32,109 @@ from .reference import Reference, getQueryReference, getUpdatingReference
 
 
 router = APIRouter(prefix = '/experiment', tags = ['experiment'])
+
+
+class ExperimentSummary(BaseModel):
+    ID: int
+    name: str
+    recordCount: int
+
+
+class ExperimentSummaries(BaseModel):
+    generation: str
+    items: list[ExperimentSummary]
+
+
+@router.get('/summaries', response_model=ExperimentSummaries)
+def summaries(request: Request, ID: list[int] = Query(min_length=1, max_length=50)) -> ExperimentSummaries:
+    try:
+        result = ExperimentQuery(request.state.context.config()).summaries(ID)
+    except RelationshipNotFound as error:
+        raise HTTPException(status_code=404, detail={'code':'object_not_found', 'message':str(error)}) from error
+    except RelationshipIndexUnavailable as error:
+        raise HTTPException(status_code=503, detail={'code':'relationship_index_unavailable', 'message':str(error)}) from error
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail={'code':'invalid_summary_query', 'message':str(error)}) from error
+    return ExperimentSummaries(generation=result.generation,
+        items=[ExperimentSummary(ID=item.ID, name=item.name, recordCount=item.recordCount) for item in result.items])
+
+
+class SearchCondition(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True, allow_inf_nan=False)
+    field: str
+    op: Literal['eq', 'contains', 'lt', 'lte', 'gt', 'gte']
+    value: str | int | float
+    unit: str | None = None
+    scope: Literal['experiment', 'record', 'effective'] = 'effective'
+
+
+class SearchConditionEvidence(BaseModel):
+    name: str
+    value: str | int | float
+    unit: str
+    scope: Literal['experiment', 'record', 'context']
+    recordId: str | None
+
+
+class SearchExperiment(BaseModel):
+    experimentId: int
+    name: str
+    methodId: int | None
+    contextIds: list[int]
+    recordIds: list[str]
+    conditions: list[SearchConditionEvidence]
+
+
+class SearchConditionFieldCheck(BaseModel):
+    field: str
+    state: Literal['present', 'absent', 'unverified']
+
+
+class SearchResult(BaseModel):
+    items: list[SearchExperiment]
+    total: int
+    hasMore: bool
+    nextCursor: str | None
+    generation: str
+    conditionFieldChecks: list[SearchConditionFieldCheck] = Field(default_factory=list)
+
+
+@router.get('/search', response_model=SearchResult, response_model_exclude_unset=True)
+def search(request: Request, host: list[str] = Query(default=[]),
+           condition: list[str] = Query(default=[]),
+           pageSize: int = Query(default=20, ge=1, le=50),
+           cursor: str | None = Query(default=None, max_length=8192),
+           checkConditionFields: bool = Query(default=False)) -> SearchResult:
+    try:
+        conditions = []
+        if len(condition) > 3:
+            raise ValueError('At most three conditions are accepted.')
+        for text in condition:
+            parsed = SearchCondition.model_validate_json(text)
+            conditions.append(ExperimentCondition(parsed.field, parsed.op, parsed.value, parsed.unit, parsed.scope))
+        result = ExperimentQuery(request.state.context.config()).search(
+            host, conditions, pageSize, cursor, checkConditionFields=checkConditionFields)
+    except ExperimentCursorExpired as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except RelationshipIndexUnavailable as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    response = SearchResult(items=[SearchExperiment(
+        experimentId=item.experimentId, name=item.name, methodId=item.methodId,
+        contextIds=item.contextIds, recordIds=item.recordIds,
+        conditions=[SearchConditionEvidence(name=value.name, value=value.value,
+                    unit=value.unit, scope=value.scope, recordId=value.recordId)
+                    for value in item.conditions]) for item in result.items],
+        total=result.total, hasMore=result.hasMore,
+        nextCursor=result.nextCursor, generation=result.generation)
+    if result.conditionFieldChecks is not None:
+        response.conditionFieldChecks = [
+            SearchConditionFieldCheck(field=check.field, state=check.state)
+            for check in result.conditionFieldChecks
+        ]
+    return response
+
 
 class Experiment(BaseModel):
     ID: int
@@ -81,21 +189,21 @@ class UpdateOption(BaseModel):
 
 @router.get('/view')
 async def view(request: Request, pageIndex: int = 1, pageSize: int = 100, 
-               filter: str = '', environmentFilter: str = '') -> ViewResult:
+               filter: str = '', environmentFilter: str = '',
+               catalog: CatalogRequest = Depends(catalogParameters)) -> ViewResult:
     config = request.state.context.config()
     
     service = ExperimentQuery(config)
-    basicFilters = [QueryFilter(X.name, X.operator, X.value) 
-                    for X in FilterParser.parseString(filter)]
+    basicFilters = catalog.filters
     environmentFilters = [QueryFilter(X.name, X.operator, X.value) 
                           for X in FilterParser.parseString(environmentFilter)]
     if len(environmentFilters) > 0:
         result = service.viewByEnvironment(environmentFilters, basicFilters, 
                                            PaginationOption(pageIndex - 1, 
-                                                            pageSize))
+                                                            pageSize), catalog=catalog.options)
     else:
         result = service.view(basicFilters, 
-                              PaginationOption(pageIndex - 1, pageSize))
+                              PaginationOption(pageIndex - 1, pageSize), catalog=catalog.options)
     if not result.successful:
         return ViewResult()
     
@@ -119,19 +227,19 @@ async def viewDetail(request: Request, ID: int) -> ExperimentDetail:
     if not service.exists(ID):
         raise HTTPException(status_code = 404)
     
-    result = service.viewDetail(ID)
+    return experimentDetail(service.viewDetail(ID))
+
+
+def experimentDetail(result, detailType: type[ExperimentDetail] = ExperimentDetail) -> ExperimentDetail:
     globalEnvironment = [Measure.fromModel(X) 
                          for X in result.globalEnvironment]
-    records = [ExperimentRecord(ID = X.ID, name = X.measure.name, 
-                                measure = Measure.fromModel(X.measure), 
-                                value = X.measure.value, unit = X.measure.unit,
-                                sampleID = X.sampleID, 
-                                contextID = X.contextID, partIDs = X.partIDs, 
-                                environment = [Measure.fromModel(Y) 
-                                               for Y in X.environment]) 
+    records = [dict(ID=X.ID, name=X.measure.name, measure=Measure.fromModel(X.measure),
+                    value=X.measure.value, unit=X.measure.unit, sampleID=X.sampleID,
+                    contextID=X.contextID, partIDs=X.partIDs,
+                    environment=[Measure.fromModel(Y) for Y in X.environment])
                for X in result.records]
     references = [getQueryReference(X) for X in result.references]
-    return ExperimentDetail(ID = result.ID, name = result.name, 
+    return detailType(ID = result.ID, name = result.name,
                             date = result.date, author = result.author, 
                             globalEnvironment = globalEnvironment, 
                             methodID = result.methodID, records = records, 
