@@ -152,3 +152,114 @@ def test_candidate_budget_checks_source_rows_and_response(sample_client, monkeyp
     monkeypatch.setattr(settings, "PART_SAMPLE_STATISTICS_READ_LIMITS", {})
     monkeypatch.setattr(settings, "PART_SAMPLE_STATISTICS_RESPONSE_BYTES", 32, raising=False)
     assert client.get(CANDIDATES).status_code == 413
+
+
+def test_all_four_routes_share_engine_rule_version_and_ignore_deprecated_rules_dict(sample_client, monkeypatch):
+    from context.manager import settings
+
+    client, _, _ = sample_client
+    for configured in (None, {}, {"stale-dataset": {"version": "v1", "methodFingerprint": "0" * 64}}):
+        monkeypatch.setattr(settings, "PART_SAMPLE_STATISTICS_RULES", configured, raising=False)
+        page = client.get(CANDIDATES)
+        assert page.status_code == 200, page.text
+        version = page.json()["dataVersion"]
+        assert version["ruleVersion"] == "gpcs-sample-v2"
+        default = client.get(DEFAULT)
+        assert default.status_code == 200 and default.json()["dataVersion"] == version
+        detail = client.get(SAMPLES, params={"generation": version["indexVersion"]})
+        assert detail.status_code == 200 and detail.json()["dataVersion"] == version
+        assert detail.json()["groups"][0]["ruleProfile"] is None
+        ver = client.get(VERSION, params={"experimentID": 1})
+        assert ver.status_code == 200 and ver.json() == version
+
+    monkeypatch.setattr(settings, "PART_SAMPLE_STATISTICS_RULES", "invalid", raising=False)
+    invalid = client.get(DEFAULT)
+    assert invalid.status_code == 503
+    assert invalid.json()["detail"]["code"] == "sample_statistics_rule_configuration_invalid"
+
+
+def test_generic_contract_default_conditions_rule_profile_openapi_and_revision_gate(sample_client):
+    import json
+    import sqlite3
+    from application.maintenance.RebuildRelationships import rebuildRelationships
+    from infrastructure.config.Service import BaseServiceConfig
+    from infrastructure.database.StaticResource import ExperimentDB
+    from infrastructure.versioning.Datetime import Date
+    from model.environment.Environment import BaseEnvironment
+    from model.experiment.Experiment import BaseExperiment
+    from model.experiment.ExperimentRepository import BaseExperimentRepository
+    from model.experiment.Gene import BaseGene
+    from model.experiment.Measurement import BaseMeasurement
+    from model.quantity.Measure import BaseMeasure
+
+    client, _, root = sample_client
+    dataset = root / "default"
+    config = BaseServiceConfig(staticResourcePath=str(dataset), temporaryResourcePath=str(dataset))
+    experiments = BaseExperimentRepository(ExperimentDB(config.staticResource))
+
+    exp = BaseExperiment(
+        10,
+        date=Date.fromString("2026-12-01"),
+        name="E. coli generic RRU",
+        methodID=None,
+        globalEnvironment=BaseEnvironment({BaseMeasure("ReplicateBasis", "biological", "")}),
+    )
+    for rep, value in ((1, 0.25), (2, 0.75)):
+        exp.addRecord(BaseMeasurement(
+            f"r{rep}", BaseMeasure("RRU", value, "RRU"), f"s{rep}",
+            gene=BaseGene(contextID=2, partIDs={3}),
+            environment=BaseEnvironment({
+                BaseMeasure("BiologicalReplicate", rep, ""),
+                BaseMeasure("SampleQC", "pass", ""),
+                BaseMeasure("Medium", "M9(gly)", ""),
+                BaseMeasure("Addition:IPTG", 1, "mmol/L"),
+                BaseMeasure("Temperature", 37, "°C"),
+            }),
+        ))
+    experiments.deposit(exp)
+
+    default = client.get(DEFAULT)
+    assert default.status_code == 200, default.text
+    body = default.json()
+    assert body["status"] == "ready"
+    assert body["dataVersion"]["ruleVersion"] == "gpcs-sample-v2"
+    summary = body["summary"]
+    assert summary["experimentID"] == 10 and summary["methodID"] is None
+    group = summary["group"]
+    assert group["mean"] == 0.5 and group["n"] == 2
+    assert any(c["name"] == "Addition:IPTG" and c["value"] == 1 and c["unit"] == "mmol/L" for c in group["conditions"])
+    assert any(c["name"] == "Temperature" and c["value"] == 37 and c["unit"] == "°C" for c in group["conditions"])
+
+    detail = client.get("/part/3/experiments/10/sample-statistics", params={"generation": body["dataVersion"]["indexVersion"]})
+    assert detail.status_code == 200, detail.text
+    detailBody = detail.json()
+    assert detailBody["groups"][0]["ruleProfile"] == "gpcs-sample-v1"
+    assert detailBody["groups"][0]["conditions"] == group["conditions"]
+
+    # OpenAPI exposes additive optional fields with defaults
+    schemas = client.get("/openapi.json").json()["components"]["schemas"]
+    assert "conditions" in schemas["DefaultStrengthGroup"]["properties"]
+    assert "conditions" not in schemas["DefaultStrengthGroup"].get("required", [])
+    assert "ruleProfile" in schemas["SampleGroup"]["properties"]
+    assert "ruleProfile" not in schemas["SampleGroup"].get("required", [])
+
+    # Un-rebuilt revision 1 index fails closed with 503 until explicit rebuild
+    dbFile = dataset / ".relationships" / "strength-defaults.sqlite3"
+    with sqlite3.connect(dbFile) as conn:
+        conn.execute("UPDATE publication SET revision=1")
+    stale = client.get(DEFAULT)
+    assert stale.status_code == 503
+    assert stale.json()["detail"]["code"] == "sample_statistics_index_unavailable"
+    assert rebuildRelationships(config)["status"] == "ready"
+    assert client.get(DEFAULT).status_code == 200
+
+    # Corrupt conditions payload maps cleanly to 503 instead of 500
+    with sqlite3.connect(dbFile) as conn:
+        raw, = conn.execute("SELECT payload FROM candidates WHERE partID=3 AND experimentID=10").fetchone()
+        broken = json.loads(raw)
+        broken["conditions"] = "bad"
+        conn.execute("UPDATE candidates SET payload=? WHERE partID=3 AND experimentID=10", (json.dumps(broken),))
+    corrupt = client.get(DEFAULT)
+    assert corrupt.status_code == 503
+    assert corrupt.json()["detail"]["code"] == "sample_statistics_index_unavailable"
+

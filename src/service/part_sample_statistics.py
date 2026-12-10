@@ -6,13 +6,13 @@ from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr
 
 import settings
 from application.query.Association import AssociationCursorExpired, AssociationQuery
 from application.query.PartSampleStatistics import (
-    PartSampleStatisticsQuery, SampleStatisticsRule, SampleStatisticsScopeUnavailable,
-    SampleStatisticsSourceChanged,
+    PartSampleStatisticsQuery, SAMPLE_STATISTICS_RULE_VERSION,
+    SampleStatisticsScopeUnavailable, SampleStatisticsSourceChanged,
 )
 from application.query.SelectionRead import ExportBudgetExceeded, SelectionExportLimits
 from infrastructure.relationship.Index import RelationshipIndexUnavailable, RelationshipNotFound
@@ -43,12 +43,6 @@ class _ReadOnlyRoute(APIRoute):
 router = APIRouter(tags=["part sample statistics"], route_class=_ReadOnlyRoute)
 
 
-class RuleSettings(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    version: str = Field(min_length=1, max_length=128)
-    methodFingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
-
-
 class SampleDataVersion(BaseModel):
     dataset: str
     indexVersion: str
@@ -57,6 +51,13 @@ class SampleDataVersion(BaseModel):
 
 class SampleExperimentPage(AssociationResult):
     dataVersion: SampleDataVersion
+
+
+class SampleCondition(BaseModel):
+    model_config = ConfigDict(from_attributes=True, allow_inf_nan=False)
+    name: str
+    value: StrictStr | StrictBool | StrictInt | StrictFloat | None
+    unit: str | None
 
 
 class DefaultStrengthGroup(BaseModel):
@@ -73,6 +74,7 @@ class DefaultStrengthGroup(BaseModel):
     cultureHours: int | None
     conditionConflict: bool = False
     conditionInterpreted: bool = False
+    conditions: list[SampleCondition] = Field(default_factory=list)
     mean: StrictInt | StrictFloat
     n: int = Field(gt=0)
 
@@ -90,13 +92,6 @@ class DefaultStrengthResult(BaseModel):
     dataVersion: SampleDataVersion
     status: Literal["ready", "empty", "incomplete"]
     summary: DefaultStrengthSummary | None
-
-
-class SampleCondition(BaseModel):
-    model_config = ConfigDict(from_attributes=True, allow_inf_nan=False)
-    name: str
-    value: StrictStr | StrictBool | StrictInt | StrictFloat | None
-    unit: str | None
 
 
 class SampleIssue(BaseModel):
@@ -139,6 +134,7 @@ class SampleGroup(BaseModel):
     cultureHours: int | None
     conditionConflict: bool = False
     conditionInterpreted: bool = False
+    ruleProfile: str | None = None
     status: Literal["ready", "empty", "records_only", "incomplete"]
     n: int | None
     mean: StrictInt | StrictFloat | None
@@ -181,20 +177,14 @@ def _access(request: Request):
         raise _failure(404, "sample_statistics_dataset_unavailable") from error
 
     dataset = datasetIdentity(config)
-    rules = getattr(settings, "PART_SAMPLE_STATISTICS_RULES", {})
-    if not isinstance(rules, dict):
+    rules = getattr(settings, "PART_SAMPLE_STATISTICS_RULES", None)
+    if rules is not None and not isinstance(rules, dict):
         raise _failure(503, "sample_statistics_rule_configuration_invalid")
-    configured = rules.get(dataset)
-    try:
-        rule = None if configured is None else RuleSettings.model_validate(configured)
-    except ValidationError as error:
-        raise _failure(503, "sample_statistics_rule_configuration_invalid") from error
-    return config, dataset, rule
+    return config, dataset
 
 
-def _dataVersion(dataset: str, generation: str, rule: RuleSettings | None) -> SampleDataVersion:
-    ruleVersion = f"{rule.version}:{rule.methodFingerprint}" if rule is not None else None
-    return SampleDataVersion(dataset=dataset, indexVersion=generation, ruleVersion=ruleVersion)
+def _dataVersion(dataset: str, generation: str) -> SampleDataVersion:
+    return SampleDataVersion(dataset=dataset, indexVersion=generation, ruleVersion=SAMPLE_STATISTICS_RULE_VERSION)
 
 
 def _limits() -> SelectionExportLimits:
@@ -221,10 +211,9 @@ def _response(result: BaseModel, started: float) -> Response:
 @router.get("/part/{ID}/sample-statistics/default", response_model=DefaultStrengthResult)
 def defaultStrength(request: Request, ID: PartID) -> Response:
     started = perf_counter()
-    config, dataset, rule = _access(request)
-    activeRule = SampleStatisticsRule(rule.methodFingerprint) if rule is not None else None
+    config, dataset = _access(request)
     try:
-        result = PartSampleStatisticsQuery(config, limits=_limits(), rule=activeRule).default(ID)
+        result = PartSampleStatisticsQuery(config, limits=_limits()).default(ID)
     except SampleStatisticsSourceChanged as error:
         raise _failure(409, "source_changed") from error
     except SampleStatisticsScopeUnavailable as error:
@@ -238,7 +227,7 @@ def defaultStrength(request: Request, ID: PartID) -> Response:
         experimentID=candidate.experimentID, experimentName=candidate.experimentName, methodID=candidate.methodID,
         group=DefaultStrengthGroup.model_validate(candidate),
     )
-    return _response(DefaultStrengthResult(partID=result.partID, dataVersion=_dataVersion(dataset, result.generation, rule),
+    return _response(DefaultStrengthResult(partID=result.partID, dataVersion=_dataVersion(dataset, result.generation),
                                           status=result.status, hasExperiments=result.hasExperiments, summary=summary), started)
 
 
@@ -246,7 +235,7 @@ def defaultStrength(request: Request, ID: PartID) -> Response:
 def experiments(request: Request, ID: PartID, pageSize: int = Query(default=20, ge=1, le=50),
                 cursor: str | None = Query(default=None, max_length=8192)) -> Response:
     started = perf_counter()
-    config, dataset, rule = _access(request)
+    config, dataset = _access(request)
     try:
         page = AssociationQuery(config, readLimits=_limits()).experiments(ID, "direct", pageSize, cursor)
     except AssociationCursorExpired as error:
@@ -259,7 +248,7 @@ def experiments(request: Request, ID: PartID, pageSize: int = Query(default=20, 
         raise _budgetFailure(error) from error
     except ValueError as error:
         raise _failure(422, "invalid_sample_statistics_request") from error
-    result = SampleExperimentPage(**asdict(page), dataVersion=_dataVersion(dataset, page.generation, rule))
+    result = SampleExperimentPage(**asdict(page), dataVersion=_dataVersion(dataset, page.generation))
     return _response(result, started)
 
 
@@ -267,10 +256,9 @@ def experiments(request: Request, ID: PartID, pageSize: int = Query(default=20, 
 def statistics(request: Request, ID: PartID, experimentID: PartID,
                generation: str = Query(min_length=1, max_length=128)) -> Response:
     started = perf_counter()
-    config, dataset, rule = _access(request)
-    activeRule = SampleStatisticsRule(rule.methodFingerprint) if rule is not None else None
+    config, dataset = _access(request)
     try:
-        result = PartSampleStatisticsQuery(config, limits=_limits(), rule=activeRule).read(ID, experimentID, generation)
+        result = PartSampleStatisticsQuery(config, limits=_limits()).read(ID, experimentID, generation)
     except SampleStatisticsSourceChanged as error:
         raise _failure(409, "source_changed") from error
     except SampleStatisticsScopeUnavailable as error:
@@ -282,14 +270,14 @@ def statistics(request: Request, ID: PartID, experimentID: PartID,
     document = SampleExperimentStatistics(
         partID=result.partID, experimentID=result.experimentID, experimentName=result.experimentName,
         methodID=result.methodID, methodFingerprint=result.methodFingerprint,
-        dataVersion=_dataVersion(dataset, result.generation, rule), groups=result.groups, issues=result.issues,
+        dataVersion=_dataVersion(dataset, result.generation), groups=result.groups, issues=result.issues,
     )
     return _response(document, started)
 
 
 @router.get("/part/{ID}/sample-statistics/version", response_model=SampleDataVersion)
 def version(request: Request, ID: PartID, experimentID: int = Query(ge=1, le=2**53 - 1)) -> SampleDataVersion:
-    config, dataset, rule = _access(request)
+    config, dataset = _access(request)
     try:
         generation = PartSampleStatisticsQuery(config, limits=_limits()).version(ID, experimentID)
     except SampleStatisticsScopeUnavailable as error:
@@ -298,4 +286,4 @@ def version(request: Request, ID: PartID, experimentID: int = Query(ge=1, le=2**
         raise _failure(503, "sample_statistics_index_unavailable") from error
     except ExportBudgetExceeded as error:
         raise _budgetFailure(error) from error
-    return _dataVersion(dataset, generation, rule)
+    return _dataVersion(dataset, generation)
