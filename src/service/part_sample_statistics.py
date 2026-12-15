@@ -14,6 +14,7 @@ from application.query.PartSampleStatistics import (
     PartSampleStatisticsQuery, SAMPLE_STATISTICS_RULE_VERSION,
     SampleStatisticsScopeUnavailable, SampleStatisticsSourceChanged,
 )
+from application.query.SampleStatisticsSpec import sampleStatisticsContractSpec
 from application.query.SelectionRead import ExportBudgetExceeded, SelectionExportLimits
 from infrastructure.relationship.Index import RelationshipIndexUnavailable, RelationshipNotFound
 from .bounded_json import ResponseBodyTooLarge, encodeBoundedJSON
@@ -155,6 +156,215 @@ class SampleExperimentStatistics(BaseModel):
     issues: list[SampleIssue]
 
 
+class ContractConditionMatchModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    name: StrictStr
+    value: StrictStr
+    unit: StrictStr
+
+
+class ContractProfileModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    id: StrictStr
+    kind: Literal["generic", "builtin"]
+    precedence: StrictInt
+    activationKeys: list[StrictStr]
+    triggerCondition: ContractConditionMatchModel | None
+
+
+class ContractFieldModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    name: StrictStr
+    requirement: Literal["required", "conditional", "optional"]
+    scope: Literal["record", "global", "record_or_global"]
+    recommendedCsvPlacement: Literal["conditionColumns", "globalColumns"]
+    unitPolicy: Literal["empty"]
+    valueType: Literal["enum", "positive_int", "finite_number", "qc_status", "text", "semicolon_list"]
+    allowedValues: list[StrictStr]
+    allowedPrefixes: list[StrictStr]
+    admittedValues: list[StrictStr]
+    aliases: list[StrictStr]
+    description: StrictStr
+
+
+class ControlProofBundleModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    allOrNothing: StrictBool
+    fields: list[StrictStr]
+    invariants: list[StrictStr]
+
+
+class StrengthMetricsSpecModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    defaultNames: list[StrictStr]
+    defaultNameUnitPolicy: Literal["empty_or_equal_to_metric_name"]
+    genericNameAliases: list[StrictStr]
+    genericNameAllowedUnits: list[StrictStr]
+    customDeclarationField: StrictStr
+    customOverridesDefaults: StrictBool
+    singleMetricRoleField: StrictStr
+    singleMetricRoleAllowedOnMultiTarget: StrictBool
+    separator: StrictStr
+
+
+class ComparableConditionsSpecModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    minNonEmptyCount: StrictInt
+    roleConditionsExcludedFromComparable: list[StrictStr]
+    recommendedExamples: list[StrictStr]
+
+
+class ContractGuardrailsModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    technicalReplicateRequiredToken: StrictStr
+    technicalReplicateCompanionTokens: list[StrictStr]
+    technicalReplicateBlockedNames: list[StrictStr]
+    unclaimedQcBlockedNames: list[StrictStr]
+    unclaimedQcTokens: list[StrictStr]
+    unclaimedReplicateVariantNames: list[StrictStr]
+    blockedNameExemptionsPolicy: StrictStr
+    csvParserNullLiterals: list[StrictStr]
+    contractDisallowedNullText: StrictStr
+    directCsvBlankPartCell: StrictStr
+    emptyConditionCell: StrictStr
+    csvTextLeadingCharPolicy: Literal["avoid_leading_numeric_or_sign"]
+    globalColumnsRequireUniformRows: StrictBool
+    groupUniquenessFields: list[StrictStr]
+    recordIdMustBeUnique: StrictBool
+    scopeAllOrNoneFields: list[StrictStr]
+    maxSafeInteger: StrictInt
+
+
+class CsvExampleModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    id: StrictStr
+    title: StrictStr
+    usesSyntheticIds: StrictBool
+    recordIdColumn: StrictStr
+    sampleIdColumn: StrictStr
+    contextIdColumn: StrictStr
+    partIdColumns: list[StrictStr]
+    targetColumns: list[StrictStr]
+    conditionColumns: list[StrictStr]
+    globalColumns: list[StrictStr]
+    partIdByName: StrictBool
+    contextIdByName: StrictBool
+    csv: StrictStr
+
+
+class SampleStatisticsContractResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    ruleVersion: StrictStr
+    contractVersion: StrictStr
+    profiles: list[ContractProfileModel]
+    fields: list[ContractFieldModel]
+    controlProofBundle: ControlProofBundleModel
+    strengthMetrics: StrengthMetricsSpecModel
+    comparableConditionRequirement: ComparableConditionsSpecModel
+    guardrails: ContractGuardrailsModel
+    csvExamples: list[CsvExampleModel]
+
+
+def _buildContractResponse() -> SampleStatisticsContractResponse:
+    spec = sampleStatisticsContractSpec()
+    return SampleStatisticsContractResponse(
+        ruleVersion=spec.ruleVersion,
+        contractVersion=spec.contractVersion,
+        profiles=[
+            ContractProfileModel(
+                id=profile.id,
+                kind=profile.kind,
+                precedence=profile.precedence,
+                activationKeys=list(profile.activationKeys),
+                triggerCondition=(
+                    None if profile.triggerCondition is None else ContractConditionMatchModel(
+                        name=profile.triggerCondition.name,
+                        value=profile.triggerCondition.value,
+                        unit=profile.triggerCondition.unit,
+                    )
+                ),
+            )
+            for profile in spec.profiles
+        ],
+        fields=[
+            ContractFieldModel(
+                name=field.name,
+                requirement=field.requirement,
+                scope=field.scope,
+                recommendedCsvPlacement=field.recommendedCsvPlacement,
+                unitPolicy=field.unitPolicy,
+                valueType=field.valueType,
+                allowedValues=list(field.allowedValues),
+                allowedPrefixes=list(field.allowedPrefixes),
+                admittedValues=list(field.admittedValues),
+                aliases=list(field.aliases),
+                description=field.description,
+            )
+            for field in spec.fields
+        ],
+        controlProofBundle=ControlProofBundleModel(
+            allOrNothing=spec.controlProofBundle.allOrNothing,
+            fields=list(spec.controlProofBundle.fields),
+            invariants=list(spec.controlProofBundle.invariants),
+        ),
+        strengthMetrics=StrengthMetricsSpecModel(
+            defaultNames=list(spec.strengthMetrics.defaultNames),
+            defaultNameUnitPolicy=spec.strengthMetrics.defaultNameUnitPolicy,
+            genericNameAliases=list(spec.strengthMetrics.genericNameAliases),
+            genericNameAllowedUnits=list(spec.strengthMetrics.genericNameAllowedUnits),
+            customDeclarationField=spec.strengthMetrics.customDeclarationField,
+            customOverridesDefaults=spec.strengthMetrics.customOverridesDefaults,
+            singleMetricRoleField=spec.strengthMetrics.singleMetricRoleField,
+            singleMetricRoleAllowedOnMultiTarget=spec.strengthMetrics.singleMetricRoleAllowedOnMultiTarget,
+            separator=spec.strengthMetrics.separator,
+        ),
+        comparableConditionRequirement=ComparableConditionsSpecModel(
+            minNonEmptyCount=spec.comparableConditionRequirement.minNonEmptyCount,
+            roleConditionsExcludedFromComparable=list(
+                spec.comparableConditionRequirement.roleConditionsExcludedFromComparable
+            ),
+            recommendedExamples=list(spec.comparableConditionRequirement.recommendedExamples),
+        ),
+        guardrails=ContractGuardrailsModel(
+            technicalReplicateRequiredToken=spec.guardrails.technicalReplicateRequiredToken,
+            technicalReplicateCompanionTokens=list(spec.guardrails.technicalReplicateCompanionTokens),
+            technicalReplicateBlockedNames=list(spec.guardrails.technicalReplicateBlockedNames),
+            unclaimedQcBlockedNames=list(spec.guardrails.unclaimedQcBlockedNames),
+            unclaimedQcTokens=list(spec.guardrails.unclaimedQcTokens),
+            unclaimedReplicateVariantNames=list(spec.guardrails.unclaimedReplicateVariantNames),
+            blockedNameExemptionsPolicy=spec.guardrails.blockedNameExemptionsPolicy,
+            csvParserNullLiterals=list(spec.guardrails.csvParserNullLiterals),
+            contractDisallowedNullText=spec.guardrails.contractDisallowedNullText,
+            directCsvBlankPartCell=spec.guardrails.directCsvBlankPartCell,
+            emptyConditionCell=spec.guardrails.emptyConditionCell,
+            csvTextLeadingCharPolicy=spec.guardrails.csvTextLeadingCharPolicy,
+            globalColumnsRequireUniformRows=spec.guardrails.globalColumnsRequireUniformRows,
+            groupUniquenessFields=list(spec.guardrails.groupUniquenessFields),
+            recordIdMustBeUnique=spec.guardrails.recordIdMustBeUnique,
+            scopeAllOrNoneFields=list(spec.guardrails.scopeAllOrNoneFields),
+            maxSafeInteger=spec.guardrails.maxSafeInteger,
+        ),
+        csvExamples=[
+            CsvExampleModel(
+                id=example.id,
+                title=example.title,
+                usesSyntheticIds=example.usesSyntheticIds,
+                recordIdColumn=example.recordIdColumn,
+                sampleIdColumn=example.sampleIdColumn,
+                contextIdColumn=example.contextIdColumn,
+                partIdColumns=list(example.partIdColumns),
+                targetColumns=list(example.targetColumns),
+                conditionColumns=list(example.conditionColumns),
+                globalColumns=list(example.globalColumns),
+                partIdByName=example.partIdByName,
+                contextIdByName=example.contextIdByName,
+                csv=example.csv,
+            )
+            for example in spec.csvExamples
+        ],
+    )
+
+
 def _failure(status: int, code: str, **details) -> HTTPException:
     return HTTPException(status, detail={"code": code, **details}, headers=_NO_STORE)
 
@@ -287,3 +497,12 @@ def version(request: Request, ID: PartID, experimentID: int = Query(ge=1, le=2**
     except ExportBudgetExceeded as error:
         raise _budgetFailure(error) from error
     return _dataVersion(dataset, generation)
+
+
+@router.get(
+    "/experiment/specs/sample-statistics",
+    response_model=SampleStatisticsContractResponse,
+    tags=["experiment"],
+)
+def sampleStatisticsContract() -> SampleStatisticsContractResponse:
+    return _buildContractResponse()
