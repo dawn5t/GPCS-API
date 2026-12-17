@@ -1,6 +1,7 @@
 import hashlib
 from inspect import iscoroutinefunction
 import os
+from pathlib import Path
 
 from fastapi import Request
 from infrastructure.config.Service import BaseServiceConfig
@@ -18,5 +19,5 @@ def existingDatasetReadConfig(request: Request, authorize) -> BaseServiceConfig:
 
 def datasetIdentity(config: BaseServiceConfig) -> str:
     """Identify an already authorized, canonical dataset without returning its path."""
-    path = os.path.normcase(config.staticResource.staticPath)
+    path = os.path.normcase(str(Path(config.staticResource.staticPath).resolve()))
     return hashlib.sha256(path.encode("utf-8")).hexdigest()

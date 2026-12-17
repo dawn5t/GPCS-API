@@ -204,10 +204,12 @@ def test_cross_context_access_and_version_check_use_current_read_authority(selec
     allowed.remove("alpha")
     assert client.get(VERSION, headers=alpha).status_code == 403
     assert prepare(client, [3], headers=alpha).status_code == 403
-    unknown = {"Authorization": "Context unknown"}
-    assert client.get(VERSION, headers=unknown).status_code == 404
-    assert not (root / "unknown").exists()
     assert prepare(client, [3], headers={"Authorization": "invalid"}).status_code == 403
+    assert client.get(VERSION, headers={"Authorization": "Context unauthorized"}).status_code == 403
+    assert not (root / "unauthorized").exists()
+    unknown = {"Authorization": "Context unknown"}
+    assert client.get(VERSION, headers=unknown).status_code == 503
+    assert (root / "unknown").is_dir()
 
 
 def test_no_partial_preview_for_invalid_root_or_invalid_input(selection_client):

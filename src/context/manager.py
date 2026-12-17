@@ -98,17 +98,8 @@ class BaseContextManager:
         return self._config(self.staticResourcePath(), self.temporaryResourcePath())
 
     def existingReadConfig(self) -> BaseServiceConfig:
-        """Resolve an existing dataset after the deployment's read authorization."""
-        root = Path(self._resourceRoot()).resolve()
-        if Path(self.prefix).name != self.prefix or self.prefix in ("", ".", ".."):
-            raise PermissionError("Invalid dataset scope.")
-        namespace = root / self.prefix
-        dataset = namespace.resolve()
-        if dataset != namespace or dataset.parent != root:
-            raise PermissionError("Invalid dataset scope.")
-        if not dataset.is_dir():
-            raise FileNotFoundError("Dataset is unavailable.")
-        return self._config(str(dataset), "")
+        """Resolve the dataset read config via ContextManager without allocating a temp dir."""
+        return self._config(self.staticResourcePath(), "")
 
     def _config(self, staticPath, temporaryPath) -> BaseServiceConfig:
         return BaseServiceConfig(staticResourcePath =

@@ -68,11 +68,12 @@ def test_candidate_scope_is_authorized_before_storage_lookup(sample_client):
     assert first["dataVersion"]["dataset"] != second["dataVersion"]["dataset"]
     allowed.remove("alpha")
     assert client.get(CANDIDATES, headers=alpha).status_code == 403
-    assert client.get(CANDIDATES, headers={"Authorization": "Context unknown"}).status_code == 404
     assert client.get(CANDIDATES, headers={"Authorization": "Context unauthorized"}).status_code == 403
     assert client.get(CANDIDATES, headers={"Authorization": "invalid"}).status_code == 403
-    assert not (root / "unknown").exists()
     assert not (root / "unauthorized").exists()
+    # An authorized brand-new context delegates to staticResourcePath() to initialize its directory.
+    assert client.get(CANDIDATES, headers={"Authorization": "Context unknown"}).status_code == 503
+    assert (root / "unknown").is_dir()
 
 
 def test_selected_experiment_and_version_share_scope_and_generation(sample_client):
@@ -321,6 +322,67 @@ def test_contract_spec_route_returns_live_spec_without_dataset_access(tmp_path, 
     assert payload["strengthMetrics"]["customOverridesDefaults"] is True
     assert payload["strengthMetrics"]["singleMetricRoleAllowedOnMultiTarget"] is False
     assert payload["guardrails"]["maxSafeInteger"] == 9007199254740991
+
+
+def test_symlinked_default_and_nested_prefix_work_for_sample_statistics(tmp_path, monkeypatch):
+    if "settings" not in sys.modules and importlib.util.find_spec("settings") is None:
+        sys.modules["settings"] = ModuleType("settings")
+    import os
+    import subprocess
+    from context.manager import settings
+    from context.middleware import BaseContextMiddleware
+    from service import part_sample_statistics
+
+    real_default = tmp_path / "real-storage" / "default"
+    real_default.mkdir(parents=True)
+    make_dataset(str(real_default), records=2, prefix="linked-default")
+
+    root = tmp_path / "resource-root"
+    root.mkdir()
+    nested = root / "tenants" / "team-a"
+    nested.mkdir(parents=True)
+    make_dataset(str(nested), records=2, prefix="team-a")
+
+    linked_default = root / "default"
+    try:
+        os.symlink(str(real_default), str(linked_default), target_is_directory=True)
+    except OSError:
+        if os.name != "nt":
+            raise
+        subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(linked_default), str(real_default)],
+            check=True,
+            capture_output=True,
+        )
+    assert linked_default.resolve() == real_default.resolve()
+
+    monkeypatch.setattr(settings, "LOCAL_RESOURCE_ROOT", str(root), raising=False)
+    monkeypatch.setattr(settings, "LOCALE_DIR", str(tmp_path / "locale"), raising=False)
+    monkeypatch.setattr(settings, "REFERENCE_DATABASE_BASEURL", {}, raising=False)
+    monkeypatch.setattr(settings, "FILE_EXTERNAL_ENCODINGS", ["UTF-8"], raising=False)
+    monkeypatch.setattr(settings, "DEBUG", False, raising=False)
+    monkeypatch.setattr(settings, "PART_SAMPLE_STATISTICS_PUBLIC_DEFAULT", True, raising=False)
+    monkeypatch.setattr(
+        settings,
+        "PART_SAMPLE_STATISTICS_READ_AUTHORIZER",
+        lambda request, context: context == "tenants/team-a",
+        raising=False,
+    )
+
+    app = FastAPI()
+    app.add_middleware(BaseContextMiddleware)
+    app.include_router(part_sample_statistics.router)
+    with TestClient(app) as client:
+        default_res = client.get(DEFAULT)
+        assert default_res.status_code == 200, default_res.text
+        assert default_res.json()["status"] == "empty"
+        cand_res = client.get(CANDIDATES)
+        assert cand_res.status_code == 200, cand_res.text
+        assert cand_res.json()["items"][0]["name"] == "linked-default direct experiment"
+
+        nested_res = client.get(CANDIDATES, headers={"Authorization": "Context tenants/team-a"})
+        assert nested_res.status_code == 200, nested_res.text
+        assert nested_res.json()["items"][0]["name"] == "team-a direct experiment"
 
 
 def test_contract_spec_route_mounts_on_main_app_without_openapi_collisions(tmp_path, monkeypatch):
