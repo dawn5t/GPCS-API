@@ -43,6 +43,9 @@ EXTERNAL_DATABASE_REFERENCEURL = {
     'igem': 'https://registry.igem.org'
 }
 
+# Namespace URI prefix used for SBOL exports (replace with site origin, trailing slash required).
+REFERENCE_EXPORTING_NAMESPACE = 'http://127.0.0.1/'
+
 REFERENCE_DATABASE_BASEURL = {
     'self': 'http://127.0.0.1/',
     'database': 'http://localhost/',
